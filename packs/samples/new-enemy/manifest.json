@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "generator": "tools/samples/new-enemy.cs",
+  "name": "sample: new enemy (hopper)",
+  "layer": true,
+  "files": {
+    "content/additions.json": "b2e2237d35143dd013613d4c879749970b3ef4ed642d405b5ef36234f284681d",
+    "content/scripts/hopper.txt": "1eb43b3e130ff6eae40986a44b74668459ee418a9b8afa7340f4628b6da9cc44",
+    "frames.json": "a9f81df7affe0277d290e69a9bdeec77812e847739f34027636fc3540eeb7d7b",
+    "frames/hopper-0.png": "71907784e900f1fe6f515717e99fbaf8aa87a9032f0bdced5d2f4ac272c307cc",
+    "frames/hopper-1.png": "c914ede06c9890f80e89934f169d3fffad694f574618987c398e5a29e451c772",
+    "frames/hopper-2.png": "d8fda11877225981067ad366eb76d68bc1012f3e680af2651d68f4f84b677bb7",
+    "frames/hopper-3.png": "7e47b53c5997a9b5f0456353e50fe74c687c1ff61a6d6c7f417789ac16149e72"
+  },
+  "counts": {},
+  "skipped": []
+}

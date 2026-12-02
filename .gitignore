@@ -1,0 +1,70 @@
+# Whitelist .gitignore for the PUBLIC tree (N15 step 4, decision 0013).
+#
+# Not active in the private repository. The export (tools/public/export-public.ps1) copies it to the root of the public
+# repository as `.gitignore`. Everything is ignored first, then only known source and doc paths are let back in, so a
+# stray ROM, pack, capture, save state or screenshot can never be added by accident.
+
+# 1. Ignore everything at the root ...
+/*
+
+# 2. ... then let in the known paths.
+!/.gitattributes
+!/.gitignore
+!/.github/
+!/YoNoid.slnx
+!/Directory.Build.props
+!/Directory.Build.targets
+!/README.md
+!/LICENSE
+!/THIRD-PARTY-NOTICES.md
+!/src/
+!/tests/
+!/tools/
+!/docs/
+!/packs/
+
+# 3. Build output and local files stay out even inside the allowed folders.
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+appsettings.local.json
+extracted/
+dumps/
+
+# 4. Never the generated packs, captures, the emulator, ROMs, saves or screenshots, wherever they are.
+/packs/generated/
+/art/
+/Mesen/
+*.nes
+*.unf
+*.unif
+*.fds
+*.nsf
+*.sav
+*.srm
+*.mss
+*.fm2
+*.mmo
+*.pal
+*.wav
+*.png
+!/packs/samples/**/*.png
+
+# 5. Decision 0013: private-only material stays out of the public tree.
+/CLAUDE.md
+/docs/classic/
+/docs/classic-v1.1-handover.md
+/docs/milestones/art-16bit-test.md
+/docs/milestones/n12.md
+/tools/samples/sixteen-bit.cs
+/tools/disasm/
+/tools/public/
+
+# 6. N16: labs (work-in-progress features) stay private: the switch, Smooth art's code and its tests.
+/Labs.props
+/src/YoNoid.Convert/Smoothing/
+/tests/YoNoid.Core.Tests/SmoothArtGameTests.cs
+/tests/YoNoid.Core.Tests/SmoothingTests.cs
+/tests/YoNoid.Core.Tests/SmoothLayerTests.cs

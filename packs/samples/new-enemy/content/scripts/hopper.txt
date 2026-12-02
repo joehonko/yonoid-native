@@ -1,0 +1,8 @@
+# enemy.hopper (sample content, N7): heads for the player, walks a little, hops, and starts again.
+start:
+head-player
+speed 6
+move $18
+jump 3 $28
+yield
+goto start

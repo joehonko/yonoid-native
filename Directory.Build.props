@@ -1,0 +1,11 @@
+<Project>
+  <!-- N16 step 2: the private repository's labs switch, when the file is there (see Directory.Build.targets). -->
+  <Import Project="$(MSBuildThisFileDirectory)Labs.props" Condition="Exists('$(MSBuildThisFileDirectory)Labs.props')" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,85 @@
+# Release (N15 step 6, decision 0013): pushing a tag v* builds the game self-contained for Windows (64-bit zip) and Linux
+# (64-bit AppImage, also for the Steam Deck) and attaches both to one GitHub release. Neither has game data: on first run
+# the player's own ROM builds it (tools/release/PLAY.txt, tools/release/linux/PLAY.txt). A manual run (workflow_dispatch)
+# keeps the files as run artifacts only. The game has no compiled shaders, so each platform publishes on its own runner.
+# -p:YoNoidLabs=false: release builds never include the labs (private work in progress, N16), even run from the private repo.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test (most tests skip without the ROM and the recorded sessions; none may fail)
+        run: dotnet test -c Release -p:YoNoidLabs=false
+
+      - name: Publish (Windows, no console window)
+        run: dotnet publish src/YoNoid.Game/YoNoid.Game.csproj -c Release -r win-x64 --self-contained true -p:YoNoidLabs=false -p:YoNoidWindowed=true -o out/YoNoid-Native
+
+      - name: Add licences and instructions, zip
+        shell: pwsh
+        run: |
+          if (Get-ChildItem -Recurse out/YoNoid-Native -Include *.nes) { throw 'a ROM is in the publish folder' }
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md, tools/release/PLAY.txt out/YoNoid-Native/
+          Compress-Archive -Path out/YoNoid-Native -DestinationPath YoNoid-Native-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YoNoid-Native-win-x64
+          path: YoNoid-Native-win-x64.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish (Linux)
+        run: dotnet publish src/YoNoid.Game/YoNoid.Game.csproj -c Release -r linux-x64 --self-contained true -p:YoNoidLabs=false -o out/linux-x64
+
+      - name: Make the AppImage
+        run: |
+          chmod +x out/linux-x64/YoNoid.Game
+          sh tools/release/linux/make-appimage.sh out/linux-x64 out/appimage
+          mv out/appimage/YoNoid-Native-x86_64.AppImage .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YoNoid-Native-x86_64.AppImage
+          path: YoNoid-Native-x86_64.AppImage
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YoNoid-Native-win-x64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: YoNoid-Native-x86_64.AppImage
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Windows 64-bit zip and Linux 64-bit AppImage (also for the Steam Deck); no .NET install needed. Neither contains game data: on first run the game builds it once from your own Yo! Noid (USA) NES ROM. See PLAY.txt in the zip or inside the AppImage, and the README."
+          gh release create "$GITHUB_REF_NAME" YoNoid-Native-win-x64.zip YoNoid-Native-x86_64.AppImage --repo "$GITHUB_REPOSITORY" --title "Yo! Noid Native $GITHUB_REF_NAME" --notes "$notes"

@@ -1,0 +1,8 @@
+* text=auto
+# Git hooks run under bash; CRLF line endings would break them on Windows
+tools/git-hooks/* text eol=lf
+*.sh text eol=lf
+# Packs list every file with its SHA-256 in manifest.json: keep their bytes exactly as written (no line-ending changes).
+packs/samples/** -text
+# Linux release files (AppRun, .desktop, the AppImage script) go into the AppImage as they are
+tools/release/linux/* text eol=lf

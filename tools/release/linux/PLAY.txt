@@ -1,0 +1,23 @@
+Yo! Noid Native - Linux build (64-bit AppImage, also for the Steam Deck)
+An unofficial fan remake. https://github.com/joehonko/yonoid-native
+
+This build contains no game data. On first run it builds the game's pictures
+and data once from your own copy of the Yo! Noid (USA) NES ROM:
+
+  1. Put your "Yo! Noid (USA).nes" (with or without its 16-byte header) next
+     to the AppImage, or in ~/YoNoid, or in ~/.config/YoNoid.
+  2. Make the AppImage executable (file properties, or chmod +x) and start it.
+  3. The game finds the ROM, checks it (SHA-1), builds its data into
+     ~/.config/YoNoid/pack (about half a minute, shown on screen) and starts.
+     Later runs need no ROM. If no ROM is found, the window says where to put
+     it: put it there and press A (or Enter) to check again.
+
+Keyboard: arrows move, X jump, Z yo-yo, Enter Start, Right Shift Select.
+Esc opens the options menu (Quit is there). F11 fullscreen.
+Pad: D-pad or left stick move, A jump, X or B yo-yo, Start, Back/View =
+Select, Y the options menu, left trigger held rewinds.
+
+Sound plays through PulseAudio or PipeWire (most desktops and the Steam Deck
+have it). Settings, saves and a log of the last run (log.txt) are in
+~/.config/YoNoid. Licences: LICENSE and THIRD-PARTY-NOTICES.md inside the
+AppImage (run it with --appimage-extract to see them), and on the project page.

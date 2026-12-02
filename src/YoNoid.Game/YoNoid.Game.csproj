@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\YoNoid.RomTools\YoNoid.RomTools.csproj" />
+    <ProjectReference Include="..\YoNoid.Core\YoNoid.Core.csproj" />
+    <ProjectReference Include="..\YoNoid.Render\YoNoid.Render.csproj" />
+    <ProjectReference Include="..\YoNoid.Assets\YoNoid.Assets.csproj" />
+    <!-- N15: the first-run pack build (PackSetup) runs the converter from the game. -->
+    <ProjectReference Include="..\YoNoid.Convert\YoNoid.Convert.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.5.1" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- N15: release builds open no console window (pass -p:YoNoidWindowed=true); development keeps the console for its messages. -->
+    <OutputType Condition="'$(YoNoidWindowed)' == 'true'">WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- N15: no culture data needed (Linux systems without libicu start; numbers look the same in every language). -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

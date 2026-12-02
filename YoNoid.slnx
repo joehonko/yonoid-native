@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/YoNoid.Assets/YoNoid.Assets.csproj" />
+    <Project Path="src/YoNoid.Convert/YoNoid.Convert.csproj" />
+    <Project Path="src/YoNoid.Core/YoNoid.Core.csproj" />
+    <Project Path="src/YoNoid.Game/YoNoid.Game.csproj" />
+    <Project Path="src/YoNoid.Render/YoNoid.Render.csproj" />
+    <Project Path="src/YoNoid.RomTools/YoNoid.RomTools.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/YoNoid.Assets.Tests/YoNoid.Assets.Tests.csproj" />
+    <Project Path="tests/YoNoid.Core.Tests/YoNoid.Core.Tests.csproj" />
+    <Project Path="tests/YoNoid.RomTools.Tests/YoNoid.RomTools.Tests.csproj" />
+  </Folder>
+</Solution>

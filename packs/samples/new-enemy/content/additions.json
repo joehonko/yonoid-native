@@ -1,0 +1,20 @@
+{
+  "pictures": [ { "name": "hopper" } ],
+  "scripts": [ { "name": "hopper-walk", "file": "content/scripts/hopper.txt" } ],
+  "kinds": [
+    {
+      "name": "enemy.hopper",
+      "startScript": "hopper-walk",
+      "defeatScript": 114,
+      "picture": "hopper",
+      "score": 2,
+      "properties": 0,
+      "animation": 6,
+      "toughness": 2,
+      "halfWidth": 10,
+      "height": 22,
+      "topHalfWidth": 10
+    }
+  ],
+  "placements": [ { "level": 1, "x": 544, "y": 96, "kind": "enemy.hopper" } ]
+}

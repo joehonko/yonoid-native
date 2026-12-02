@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    N16 step 2: labs (work-in-progress features, Labs.props in the private repository only). With labs the constant
+    YONOID_LABS is defined; without, the labs code is not compiled at all, so the public tree builds without it.
+  -->
+  <PropertyGroup Condition="'$(YoNoidLabs)' == 'true'">
+    <DefineConstants>$(DefineConstants);YONOID_LABS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(YoNoidLabs)' != 'true'">
+    <!-- Smooth art (decision 0009): the filters and their tests. -->
+    <Compile Remove="Smoothing/**" />
+    <Compile Remove="SmoothArtGameTests.cs;SmoothingTests.cs;SmoothLayerTests.cs" />
+  </ItemGroup>
+</Project>

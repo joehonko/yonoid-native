@@ -1,0 +1,33 @@
+{
+  "layouts": {},
+  "frames": {
+    "hopper.0": {
+      "file": "frames/hopper-0.png",
+      "width": 24,
+      "height": 24,
+      "originX": 12,
+      "originY": 24
+    },
+    "hopper.1": {
+      "file": "frames/hopper-1.png",
+      "width": 24,
+      "height": 24,
+      "originX": 12,
+      "originY": 24
+    },
+    "hopper.2": {
+      "file": "frames/hopper-2.png",
+      "width": 24,
+      "height": 24,
+      "originX": 12,
+      "originY": 24
+    },
+    "hopper.3": {
+      "file": "frames/hopper-3.png",
+      "width": 24,
+      "height": 24,
+      "originX": 12,
+      "originY": 24
+    }
+  }
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts the game inside the AppImage. The game looks for the player's ROM next to the AppImage ($APPIMAGE), in ~/YoNoid
+# and in ~/.config/YoNoid, and keeps its data (pack, settings, saves, log.txt) in ~/.config/YoNoid.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/yonoid/YoNoid.Game" "$@"

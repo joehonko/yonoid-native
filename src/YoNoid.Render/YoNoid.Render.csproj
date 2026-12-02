@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Draws from the frame view (Core) and asset packs (Assets) only; no graphics framework, no ROM access. -->
+  <ItemGroup>
+    <ProjectReference Include="..\YoNoid.Assets\YoNoid.Assets.csproj" />
+    <ProjectReference Include="..\YoNoid.Core\YoNoid.Core.csproj" />
+  </ItemGroup>
+
+</Project>

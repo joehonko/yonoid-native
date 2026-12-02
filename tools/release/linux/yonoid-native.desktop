@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Yo! Noid Native
+Comment=Unofficial fan remake of a 1990 NES platformer (needs your own ROM)
+Exec=AppRun
+Icon=yonoid-native
+Terminal=false
+Categories=Game;ArcadeGame;

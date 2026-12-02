@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Pre-commit safety net: blocks ROMs, ROM-derived assets, large binaries and
+# pasted disassembly from being committed. Enable once per clone with:
+#   git config core.hooksPath tools/git-hooks
+# Bypass deliberately (rarely, and only if you are sure) with: git commit --no-verify
+
+MAX_BYTES=512000   # 500 KB; no legitimate source file should be near this
+BLOCKED_EXT='nes|unf|unif|fds|nsf|sav|srm|mss|fm2|mmo|ips|bps|zip|7z|rar'
+BLOCKED_DIRS='^(Mesen|extracted|assets-extracted|dumps)/'
+# 6502 mnemonics followed by an operand, e.g. "LDA $2002", "STA ($10),Y" or "LDX #$00"
+DISASM='\b(LDA|LDX|LDY|STA|STX|STY|JSR|JMP|ADC|SBC|CMP|CPX|CPY|AND|ORA|EOR|INC|DEC|INX|INY|DEX|DEY|ASL|LSR|ROL|ROR|BNE|BEQ|BCC|BCS|BPL|BMI|BVC|BVS|BIT)[[:space:]]+[#(]*\$[0-9A-Fa-f]'
+
+fail=0
+problem() { echo "  BLOCKED: $1" >&2; fail=1; }
+
+while IFS= read -r -d '' f; do
+  lower=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
+
+  if printf '%s' "$f" | grep -Eq "$BLOCKED_DIRS"; then
+    problem "$f (in a folder reserved for ROMs, emulator or extracted data)"
+    continue
+  fi
+  if printf '%s' "$lower" | grep -Eq "\.($BLOCKED_EXT)$"; then
+    problem "$f (ROM, save or archive file type)"
+    continue
+  fi
+
+  size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$MAX_BYTES" ]; then
+    problem "$f is $size bytes (limit $MAX_BYTES); could be ROM-derived data"
+    continue
+  fi
+
+  # Skip the hook itself, then scan text content for pasted disassembly.
+  case "$f" in tools/git-hooks/*) continue;; esac
+  if git show ":$f" 2>/dev/null | grep -Iq . ; then
+    if git show ":$f" | grep -Eq "$DISASM"; then
+      problem "$f looks like it contains disassembly (6502 instructions with addresses). Describe the behavior in your own words instead."
+    fi
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACM -z)
+
+if [ "$fail" -ne 0 ]; then
+  echo "" >&2
+  echo "Commit aborted. See CLAUDE.md ('ROM and copyright hygiene')." >&2
+  echo "If this is a false positive, fix the file, or use --no-verify only if you are certain." >&2
+  exit 1
+fi
+exit 0

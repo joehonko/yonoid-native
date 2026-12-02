@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Original simple icon for the launcher: a yo-yo on its string. Not taken from the game. -->
+  <rect width="256" height="256" rx="40" fill="#1b2a4a"/>
+  <path d="M128 20 L128 92" stroke="#f4f0e0" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="128" cy="150" r="66" fill="#e0342c"/>
+  <circle cx="128" cy="150" r="44" fill="#ff5a4a"/>
+  <circle cx="128" cy="150" r="14" fill="#f4f0e0"/>
+  <path d="M84 120 A52 52 0 0 1 152 96" fill="none" stroke="#ffd0c8" stroke-width="7" stroke-linecap="round" opacity="0.8"/>
+</svg>

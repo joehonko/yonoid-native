@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>YoNoid.Converter</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\YoNoid.Assets\YoNoid.Assets.csproj" />
+    <ProjectReference Include="..\YoNoid.Core\YoNoid.Core.csproj" />
+    <ProjectReference Include="..\YoNoid.RomTools\YoNoid.RomTools.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,24 @@
+Yo! Noid Native - Windows build (64-bit, no .NET install needed)
+An unofficial fan remake. https://github.com/joehonko/yonoid-native
+
+This build contains no game data. On first run it builds the game's pictures
+and data once from your own copy of the Yo! Noid (USA) NES ROM:
+
+  1. Put your "Yo! Noid (USA).nes" (with or without its 16-byte header) in this
+     folder, or in Documents\YoNoid, or in %AppData%\YoNoid.
+  2. Start YoNoid.Game.exe. If Windows warns about an unknown program, choose
+     "More info", then "Run anyway".
+  3. The game finds the ROM, checks it (SHA-1), builds its data into
+     %AppData%\YoNoid\pack (about half a minute, shown on screen) and starts.
+     Later runs need no ROM. If no ROM is found, the window says where to put
+     it: put it there and press Enter (or A on a pad) to check again.
+
+Keyboard: arrows move, X jump, Z yo-yo, Enter Start, Right Shift Select
+(change them in the menu: Controls). Esc opens the options menu (Quit is
+there). Ctrl+S / Ctrl+L save and load, Backspace held rewinds, F1 widescreen,
+F8 picture size, F11 fullscreen.
+Pad (Xbox-style): D-pad or left stick move, A jump, X or B yo-yo, Start,
+Back = Select, Y the options menu, left trigger held rewinds.
+
+Settings, saves and a log of the last run (log.txt) are in %AppData%\YoNoid.
+Licences: LICENSE and THIRD-PARTY-NOTICES.md.
