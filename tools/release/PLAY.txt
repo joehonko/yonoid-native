@@ -9,7 +9,7 @@ and data once from your own copy of the Yo! Noid (USA) NES ROM:
   2. Start YoNoid.Game.exe. If Windows warns about an unknown program, choose
      "More info", then "Run anyway".
   3. The game finds the ROM, checks it (SHA-1), builds its data into
-     %AppData%\YoNoid\pack (about half a minute, shown on screen) and starts.
+     %AppData%\YoNoid\pack (about 20 seconds, shown on screen) and starts.
      Later runs need no ROM. If no ROM is found, the window says where to put
      it: put it there and press Enter (or A on a pad) to check again.
 

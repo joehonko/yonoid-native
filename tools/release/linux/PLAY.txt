@@ -8,7 +8,7 @@ and data once from your own copy of the Yo! Noid (USA) NES ROM:
      to the AppImage, or in ~/YoNoid, or in ~/.config/YoNoid.
   2. Make the AppImage executable (file properties, or chmod +x) and start it.
   3. The game finds the ROM, checks it (SHA-1), builds its data into
-     ~/.config/YoNoid/pack (about half a minute, shown on screen) and starts.
+     ~/.config/YoNoid/pack (about 20 seconds, shown on screen) and starts.
      Later runs need no ROM. If no ROM is found, the window says where to put
      it: put it there and press A (or Enter) to check again.
 

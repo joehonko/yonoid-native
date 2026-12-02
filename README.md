@@ -19,10 +19,10 @@ Capcom's (see Legal).
 | Faithfulness | Every captured play session replays frame for frame against the original (RAM state through a typed adapter, video memory, sprite list, sound) |
 | Native renderer | Draws from the game's frame view and the asset packs; pixel-exact with the original at 256x240, free beyond that |
 | Asset packs | Converter writes a base pack from your ROM; layers on top replace or add art, frames, levels and enemies |
-| Tests | About 620 (RomTools, Assets, Core); `dotnet test -c Release`. Without the ROM and the recorded sessions most of them skip, none fail |
+| Tests | About 600 (RomTools, Assets, Core); `dotnet test -c Release`. Without the ROM and the recorded sessions most of them skip, none fail |
 | Comfort options | An easier timer, level select, Modern and Classic presets; checkpoints in beta (N13, N16) |
 
-Milestones N0-N13 are done; the full history and every decision is in `docs/roadmap.md` and `docs/decisions/`.
+Milestones N0-N16 are done; the full history and every decision is in `docs/roadmap.md` and `docs/decisions/`.
 
 **Left out on purpose:** code the original has but never runs in practice (an unused stun state, an unused game mode,
 an item no level places, and a demo ending through the fade transition that no demo can reach). Each is documented in
@@ -53,11 +53,23 @@ Playable, but still being checked and tuned; they are marked BETA in the menu an
 - **Checkpoints** (changes the original): a lost life restarts at the last restart point passed, instead of the
   level's start.
 
-## Getting started
+## Download and play
+
+Ready-made builds are on the repository's **Releases** page (no .NET install needed). They contain no game data:
+
+- **Windows:** `YoNoid-Native-win-x64.zip`. Unzip it, put your ROM (`.nes`) in the folder and start `YoNoid.Game.exe`.
+  Windows may warn about an unknown program: choose "More info", then "Run anyway".
+- **Linux and Steam Deck:** `YoNoid-Native-x86_64.AppImage`. Put your ROM next to it, make it executable and start it.
+  For the Steam Deck see [`docs/steam-deck.md`](docs/steam-deck.md).
+
+On first run the game finds the ROM, checks it and builds its pictures and data once (about 20 seconds, shown on
+screen), then starts; later runs need no ROM. If no ROM is found, the window lists the folders it looks in. More in the
+`PLAY.txt` inside each download.
+
+## Building from source
 
 ### Requirements
-- Windows or Linux, [.NET 10 SDK](https://dotnet.microsoft.com/) to build from source (release builds need no .NET:
-  a Windows zip and a Linux AppImage, see `tools/release/`)
+- Windows or Linux, [.NET 10 SDK](https://dotnet.microsoft.com/)
 - Your own ROM of *Yo! Noid (USA)*. The game accepts only the version it was verified against, with or without the
   16-byte header, recognised by its SHA-1; other regions, revisions and patched ROMs are refused:
 
@@ -67,7 +79,7 @@ Playable, but still being checked and tuned; they are marked BETA in the menu an
   | The ROM without the header (as listed by No-Intro-style databases) | `50D141FC` | `c62ee99255721ab3112db7abf1b7353dbea706ca` |
 
 ### Build and play
-1. Build the game's pictures and data from your ROM, once (about half a minute; it is checked, and nothing is left
+1. Build the game's pictures and data from your ROM, once (about 20 seconds; it is checked, and nothing is left
    behind if it fails):
    ```bash
    dotnet run -c Release --project src/YoNoid.Convert -- --setup --rom "path/to/Yo! Noid (USA).nes"
@@ -146,6 +158,7 @@ YoNoid.Core (game logic, deterministic, no graphics) ──> frame view ──> 
 - `docs/art-workflow.md`: export pictures, redraw them at any scale, load them as a layer
 - `docs/content-workflow.md`: edit levels and enemy placement in Tiled, add new content
 - `docs/pack-format.md`: the pack format
+- `docs/steam-deck.md`: installing and playing on the Steam Deck
 - `docs/rom-notes.md`: what is known about the original, each fact marked Verified or Hypothesis
 
 ## What is not in this repository
@@ -166,11 +179,10 @@ The `.gitignore` and the pre-commit hook enforce this.
 
 ## Credits
 
-- Built with AI coding agents ([Claude Code](https://claude.com/claude-code)); commits written with it carry a
-  `Co-Authored-By: Claude` line. Every change was checked by the replay tests and looked at in play.
-- Libraries, algorithms, tools and research sources, with their licences: `THIRD-PARTY-NOTICES.md` (MonoGame, SDL,
-  OpenAL Soft, NVorbis, xUnit; the xBR algorithm by Hyllian; Mesen and Tiled as tools; The Cutting Room Floor, Data
-  Crystal, NesCartDB).
+- Built with AI coding agents ([Claude Code](https://claude.com/claude-code)); every change was checked by the replay
+  tests and looked at in play.
+- Libraries, tools and research sources, with their licences: `THIRD-PARTY-NOTICES.md` (MonoGame, SDL, OpenAL Soft,
+  NVorbis, xUnit; Mesen and Tiled as tools; The Cutting Room Floor, Data Crystal, NesCartDB).
 
 ## Legal
 

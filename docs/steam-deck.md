@@ -15,7 +15,7 @@ Not yet tried on a real Deck; corrections welcome.
    USB stick or the microSD card is the easiest way to bring the ROM over.
 5. Right-click the AppImage, **Properties**, **Permissions**, tick **Is executable**, OK.
 6. Double-click it once. The first-run screen finds the ROM, checks it, builds the game data into
-   `~/.config/YoNoid/pack` (about half a minute, shown on screen) and starts at the title. Later runs need no ROM. If it
+   `~/.config/YoNoid/pack` (about 20 seconds, shown on screen) and starts at the title. Later runs need no ROM. If it
    says no ROM was found, it lists the folders it looks in (beside the AppImage, `~/YoNoid`, `~/.config/YoNoid`): put the
    ROM in one and press A or Enter.
 7. Add it to Steam: open Steam (desktop), **Games**, **Add a Non-Steam Game to My Library**, **Browse**, pick the AppImage

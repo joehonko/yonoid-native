@@ -29,10 +29,7 @@ build of it; its source is at the link above.
 | coverlet.collector 6.0.4 | MIT |
 | .NET 10 SDK and runtime (the release is self-contained) | MIT |
 
-## Algorithms and tools
-- **xBR** pixel-art scaling, by Hyllian: the *Smooth art* option uses this project's own reimplementation of the
-  algorithm (`src/YoNoid.Convert/Smoothing/`). **Scale2x/EPX** (Andrea Mazzoleni; Eric Johnston) appears in the
-  comparison samples.
+## Tools
 - **[Mesen](https://www.mesen.ca/)** (GPL-3.0) was used for research and to record the play sessions the tests replay.
   It is not included; the Lua scripts in `tools/mesen/` are this project's own.
 - **[Tiled](https://www.mapeditor.org/)**: the level editor the exported maps are made for. Not included.
