@@ -13,7 +13,7 @@ public sealed partial class GameFlow
 {
     private void Story()
     {
-        if ((Mem[0x65] & 0x30) != 0) Level.SubMode = 0x15;
+        if ((Scenes.Pressed & (Buttons.Start | Buttons.Select)) != 0) Level.SubMode = 0x15;
         switch (Level.SubMode)
         {
             case 0 or 3 or 7 or 0x0A or 0x0E or 0x11:
@@ -36,14 +36,14 @@ public sealed partial class GameFlow
             case 0x16:
                 Level.Mode = GameMode.Title;
                 Level.SubMode = 0;
-                Mem[TextAddressHigh] = 0;
+                Scenes.Text.AddressHigh = 0;
                 break;
             default: throw new NotSupportedException($"Story sub-mode ${Level.SubMode:X2} is not ported.");
         }
     }
 
     /// <summary>
-    /// The demo's button playback at the start of each play frame (fixed bank; camera mode bit 6): a ROM list of
+    /// The demo's button playback at the start of each play frame (fixed bank; camera mode bit 6): a list of
     /// (buttons, frames) pairs per demo, picked by the demo number; the buttons held become the newly pressed ones at
     /// each change. After the list's end marker the demo goes on running right and jumping.
     /// </summary>
@@ -52,30 +52,27 @@ public sealed partial class GameFlow
         if ((Level.CameraMode & CameraModes.Demo) == 0) return;
         if (--Flow.DemoTimer == 0)
         {
-            int entry = ((Flow.GameOverPick >> 1) - 1 & 0xFF) * 2;
-            int list = _tables.ScreenWord(0xAF3F + entry);
+            int demo = (Flow.GameOverPick >> 1) - 1;
             int y = Flow.DemoIndex;
-            Flow.DemoButtons = _tables.Screen(list + y);
+            Flow.DemoButtons = Content.Demos.At(demo, y);
             y++;
-            Mem[0x65] = Flow.DemoButtons;
-            Flow.DemoTimer = _tables.Screen(list + y);
+            Scenes.Pressed = (Buttons)Flow.DemoButtons;
+            Flow.DemoTimer = Content.Demos.At(demo, y);
             y++;
             Flow.DemoIndex = (byte)y;
         }
-        pressed = (Buttons)Mem[0x65];
-        int a = Flow.DemoButtons;
-        if (a != 0x0F)
+        pressed = Scenes.Pressed;
+        if (Flow.DemoButtons != 0x0F)
         {
-            Mem[0x67] = (byte)a;
-            held = (Buttons)a;
+            held = Scenes.Held = (Buttons)Flow.DemoButtons;
             return;
         }
         Flow.DemoTimer++;
-        Mem[0x67] |= 0x81;
+        Scenes.Held |= Buttons.A | Buttons.Right;
         int f = Level.FrameCounter & 0x7F;
-        if (f == 0) Mem[0x65] |= 0x40;
-        if (f == 0x0A) Mem[0x65] |= 0x80;
-        held = (Buttons)Mem[0x67];
-        pressed = (Buttons)Mem[0x65];
+        if (f == 0) Scenes.Pressed |= Buttons.B;
+        if (f == 0x0A) Scenes.Pressed |= Buttons.A;
+        held = Scenes.Held;
+        pressed = Scenes.Pressed;
     }
 }

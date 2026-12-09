@@ -97,7 +97,7 @@ public static class ScreenExporter
         logic.Level.Level = (byte)level;
         logic.Level.Mode = (GameMode)mode;
         logic.Level.SubMode = subMode;
-        flow.Mem[0xDC] = (byte)variant;
+        logic.Level.StandStill = (byte)variant;   // $00DC
         if (screen == 2) logic.Objects!.World.WorldFlags = 2;
         flow.SetUpScreen(screen);
 

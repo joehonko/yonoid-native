@@ -71,6 +71,43 @@ their bytes are in `docs/rom-notes.md` (N7, "script commands"): `dir n`, `speed 
 `hand m n`, `shift dx dy`, `world-set f`, `world-clear f`, `aim`, `sound id`; `bytes ...` keeps bytes no run reaches.
 Path text: `emit k`, `delay s`, `repeat n k`, `end`, `continue $addr`. A script holds at most 256 bytes.
 
+## Scenes and sound (N20)
+What used to be read from raw copies of the original's program. Read and written by `SceneFiles`
+(`src/YoNoid.Assets/Pack/SceneFiles.cs`); the records in `src/YoNoid.Core/Content/` (`SceneContent.cs`, `SceneText.cs`,
+`ScreenJobs.cs`, `SongText.cs`) say what each field means.
+| Path | Content |
+|---|---|
+| `content/screen-jobs.txt` | writes to video memory by number: `job $0B`, then `copy $224D across source $12` (or `fill`, `down`, `mark`); `source $12 tiles ...`, `source $13 repeat 8 $24` or `source $2E memory $0730` (a row of the game's state, its count first) |
+| `content/colours.json` | `palettes` (16 background and 16 sprite colours each) and `banks` (graphics-bank pairs; 255 keeps the one in use) |
+| `content/messages.txt` | `message $20 at $BB93`, then one quoted line per line of the box; `<5F>` is a character by its code. At most 111 characters |
+| `content/demos.txt` | `demo 1 first 1`, `right+a 32` (buttons, frames), `end $FF` |
+| `content/scenes.json` | status bar start rows, text box places, closing letters, tiles of level 2's changed blocks and of the helper power-up |
+| `content/contest.json` | the pizza contest: rivals, deals, card values and pictures, board cells |
+| `content/minigame.json` | the hidden minigame: goals, holes, mole timings and schedules |
+| `content/sound.json` | `periods` (the 12 notes' timer values in octave o2) and `songs` (the song files to load) |
+| `content/sounds/sNN.txt` | one song, jingle or effect, or several that share data; NN is the lowest sound number in it |
+
+**Addresses.** `at $...` and `classicAddress` are the original's places. The game's state keeps them and the replays
+compare them, so leave them as they are.
+
+**Song text.** First the sounds: `sound $20`, then per channel `track pulse1 notes l0` (`pulse1`, `pulse2`, `triangle`,
+`noise`, `saved`; `notes` = music, `plain` = raw tones; then the label it starts at). Then the data in blocks,
+`at $9000 room 99`: a block that outgrows its room is moved to free space on loading.
+- Commands: `voice a b [c d]` (instrument), `tempo n` (frames per unit), `volume b`, `detune`, `mark-fe`, `call label`,
+  `repeat n label` or `repeat forever label`, `end` (also returns from a call).
+- Music: `o3 c x4 f# x2. rest x8`: octave (o2 low to o6 high), note, length in units (x1, x2, x4, x8, x16, x32, x48;
+  a dot adds half). `unit n` and `level n` (volume) also stand before a note.
+- Plain tracks: `tone a b`, `wave a b`, `noise a b` (raw channel values), `sweep b`. `bytes ...` keeps bytes nothing plays.
+
+**MIDI.** `YoNoid.Convert -- --export-midi` writes the base pack's songs as MIDI files into `packs/generated/midi/` (N21; one way
+only: the game does not read them).
+
+**Saves.** In the base pack these files are not part of the content signature (they always come from the checked ROM,
+and saves from before N20 keep loading); in a layer they are.
+
+**Raw data left.** `classic/prg0.bin` (the sprite layouts as the original stores them) and `classic/chr.bin` (all tiles)
+are read by the exact sprites and the classic picture.
+
 ## Layer packs (N4)
 A layer pack sits on top of the base pack and holds only what it adds or replaces. Its manifest has `"layer": true`
 (and an optional `name`); `palettes.json` and `frames.json` are optional. `PackStack` (in `YoNoid.Assets`) loads the

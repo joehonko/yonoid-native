@@ -1,3 +1,5 @@
+using YoNoid.Core.Content;
+
 namespace YoNoid.Core.Audio;
 
 /// <summary>One write to a sound register ($4000-$4017).</summary>
@@ -7,15 +9,15 @@ public readonly record struct ApuWrite(int Address, byte Value);
 /// The original's sound engine (PRG bank 6), ported routine by routine. The game asks for a sound by number
 /// (<see cref="Request"/>, any time during its logic) and the engine's per-frame step (<see cref="Update"/>, once per
 /// frame before the logic) advances the music and effects and writes the sound registers, which are collected in
-/// <see cref="Writes"/>. All song data is read from the user's ROM at run time through <c>rom</c>, which reads bank 6
-/// as mapped at $8000-$BFFF. Findings: rom-notes.md, "Milestone 9 research".
+/// <see cref="Writes"/>. The songs are content (<see cref="SoundData"/>, N20), their streams at the original's
+/// addresses. Findings: rom-notes.md, "Milestone 9 research".
 ///
 /// Five "slots" of 19 bytes each live in the page at $0100 (slot offsets 0, $13, $26, $39, $4C): pulse 1, pulse 2,
 /// triangle, noise, and a fifth that is not a channel but the saved copy of pulse 1's music while an effect borrows
 /// pulse 1. A slot holds the number of the sound playing (0 = free; a lower number wins over a higher one), the
 /// stream position and the note and envelope state.
 /// </summary>
-public sealed class SoundEngine(Func<int, byte> rom)
+public sealed class SoundEngine(SoundData songs)
 {
     // Slot layout (offsets from the slot's start in the $0100 page).
     private const int Id = 0;             // sound number playing, 0 = free
@@ -47,16 +49,19 @@ public sealed class SoundEngine(Func<int, byte> rom)
     /// <summary>The register writes made since the caller last cleared the list, in order.</summary>
     public List<ApuWrite> Writes { get; } = [];
 
-    // Zero-page work bytes of the original ($18-$1F): descriptor and stream positions, temporaries, current slot and channel.
-    private int _descriptor, _stream, _period;
+    // Zero-page work bytes of the original ($1A-$1F): period and stream position, temporaries, current slot and channel.
+    private int _stream, _period;
     private int _slot, _reg;
 
     /// <summary>The sound number of the latest request ($00F3).</summary>
     public byte LastRequest { get; private set; }
 
+    /// <summary>The sound number playing on a voice (0 pulse 1, 1 pulse 2, 2 triangle, 3 noise); 0 = none.</summary>
+    public byte SoundOn(int voice) => Ram[voice * SlotSize + Id];
+
     private void Write(int address, int value) => Writes.Add(new ApuWrite(address, (byte)value));
 
-    private byte Stream(int y) => rom((_stream + y) & 0xFFFF);
+    private byte Stream(int y) => songs.Read((_stream + y) & 0xFFFF);
 
     /// <summary>Silences one channel's volume and sweep registers (the triangle gets 0, the others a "volume 0, halted" value).</summary>
     private void SilenceChannel(int reg)
@@ -86,20 +91,15 @@ public sealed class SoundEngine(Func<int, byte> rom)
     // ---- Requests.
 
     /// <summary>
-    /// Starts a sound. Its descriptor lists up to 7 tracks (channel, note format, stream position); a track only takes
+    /// Starts a sound. It has up to 7 tracks (channel, note format, stream position); a track only takes
     /// its channel if the sound playing there is free or has a number that is not lower than the new one.
     /// </summary>
     public void Request(byte id)
     {
         LastRequest = id;
-        int table = (id * 2) & 0xFF;
-        _descriptor = rom(0x8009 + table) | rom(0x800A + table) << 8;
-        byte tracks = (byte)(rom(_descriptor) & 7);
-        int y = 0;
-        do
+        foreach (var track in songs.Sounds[id & 0x7F] ?? [])
         {
-            int first = rom((_descriptor + y) & 0xFFFF);
-            int x = rom(0xB25F + ((first >> 4) & 7));   // slot offset of the track's channel
+            int x = track.Channel * SlotSize;
             int current = Ram[x + Id];
             bool take = true;
             if (current != 0)
@@ -111,23 +111,16 @@ public sealed class SoundEngine(Func<int, byte> rom)
                     for (int i = 0; i < SlotSize; i++) Ram[SavedSlot + i] = Ram[i];
                 }
             }
-            if (!take)
-            {
-                y += 3;
-                continue;
-            }
-            Ram[x + Flags] = (byte)(first & 0x80);
-            y++;
-            Ram[x + PtrLo] = rom((_descriptor + y) & 0xFFFF);
-            y++;
-            Ram[x + PtrLo + 1] = rom((_descriptor + y) & 0xFFFF);
-            _stream = Ram[x + PtrLo] | Ram[x + PtrLo + 1] << 8;
+            if (!take) continue;
+            Ram[x + Flags] = track.Notes ? (byte)0x80 : (byte)0;
+            _stream = track.Address;
+            Ram[x + PtrLo] = (byte)_stream;
+            Ram[x + PtrLo + 1] = (byte)(_stream >> 8);
             for (int i = Duration; i < Duration + 14; i++) Ram[x + i] = 0;
             Ram[x + Duration] = 1;
             Ram[x + Id] = Stream(0) == 0xFF ? (byte)0 : id;   // a stream that starts with the end mark is just a "silence" request
             if (x != SavedSlot) SilenceChannel((x >> 2) & 0x0C);
-            y++;
-        } while (--tracks != 0);
+        }
     }
 
     // ---- The per-frame step.
@@ -430,9 +423,9 @@ public sealed class SoundEngine(Func<int, byte> rom)
 
         int note = Stream(y);
         // Length: unit x (1, 2, 4, 8, 16, 32, 48 ...), the sum is formed with the carry kept between additions.
-        int multiplier = rom(0xB603 + (note & 7));
+        int multiplier = SongText.Lengths[note & 7];
         int sum = 0, carry = 0;
-        for (int i = multiplier; i >= 0; i--)
+        for (int i = multiplier; i > 0; i--)
         {
             sum = sum + Ram[x + Unit] + carry;
             carry = sum > 0xFF ? 1 : 0;
@@ -462,9 +455,7 @@ public sealed class SoundEngine(Func<int, byte> rom)
             if (x != SavedSlot) Write(0x4000 + _reg, _reg == 8 ? 0 : 0x30);
             return;
         }
-        int index = pitch * 2;
-        int high = rom(0xB67C + index), low = rom(0xB67D + index);
-        _period = low | high << 8;
+        _period = songs.Periods[pitch];
         int shift = Ram[x + Octave];
         while (shift != 4)
         {

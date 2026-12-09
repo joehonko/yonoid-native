@@ -10,16 +10,16 @@ public static class HitBoxOverlay
 {
     public const int PlayerColour = 0x40FF40, YoyoColour = 0xFFFF40, ObjectColour = 0xFF4040;
 
-    /// <summary>Draws the outlines into <paramref name="rgb"/>, a picture of (256 + 2 x <paramref name="margin"/>) x 240 game pixels at <paramref name="scale"/>, the original screen <paramref name="margin"/> pixels from the left (widescreen).</summary>
-    public static void Draw(FrameView view, Span<int> rgb, int scale, int margin = 0)
+    /// <summary>Draws the outlines into <paramref name="rgb"/>, a picture of (256 + 2 x <paramref name="margin"/>) x (240 + <paramref name="above"/>) game pixels at <paramref name="scale"/>, the original screen <paramref name="margin"/> pixels from the left (widescreen) and <paramref name="above"/> from the top (space above), moved <paramref name="shift"/> pixels to the left (<see cref="NativeRenderer.DrawnShift"/>).</summary>
+    public static void Draw(FrameView view, Span<int> rgb, int scale, int margin = 0, int above = 0, int shift = 0)
     {
-        int width = (NativeRenderer.Width + 2 * margin) * scale, height = NativeRenderer.Height * scale;
+        int width = (NativeRenderer.Width + 2 * margin) * scale, height = (NativeRenderer.Height + above) * scale;
         int thickness = Math.Max(1, scale / 2);
         foreach (var box in view.HitBoxSpan)
         {
             int colour = box.Kind switch { HitBoxKind.Player => PlayerColour, HitBoxKind.Yoyo => YoyoColour, _ => ObjectColour };
-            int left = (box.Left + margin) * scale, top = box.Top * scale;
-            int right = (box.Right + 1 + margin) * scale - 1, bottom = (box.Bottom + 1) * scale - 1;
+            int left = (box.Left + margin - shift) * scale, top = (box.Top + above) * scale;
+            int right = (box.Right + 1 + margin - shift) * scale - 1, bottom = (box.Bottom + 1 + above) * scale - 1;
             for (int t = 0; t < thickness; t++)
             {
                 Line(rgb, width, height, left, right, top + t, colour);

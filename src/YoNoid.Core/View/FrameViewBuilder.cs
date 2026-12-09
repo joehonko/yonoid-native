@@ -41,6 +41,8 @@ public sealed class FrameViewBuilder
             Nametable = (byte)(level.PpuCtrl & 1),
             VerticalScrolling = (level.CameraMode & CameraModes.Vertical) != 0,
             SplitLine = f.SplitLine, SplitOn = f.SplitOn != 0,
+            PageLimit = level.PageLimit, AreaPart = (byte)world.AreaPart,
+            SelfScrolling = (world.WorldFlags & 0x40) != 0,
         };
         view.Level = new LevelLayerView
         {
@@ -62,6 +64,7 @@ public sealed class FrameViewBuilder
         (view.Hud.Lives, view.Hud.Score, view.Hud.Timer) = (world.Lives, world.Score, world.Timer);
 
         BuildHitBoxes(view, logic.Objects.LastBoxes);
+        BuildAhead(view, flow);
 
         var e = view.Effects;
         flow.Ppu.Palette.CopyTo(e.Palette, 0);
@@ -74,6 +77,22 @@ public sealed class FrameViewBuilder
 
         if (e.PictureOff) view.Background.BandCount = 0;
         else _background.Build(view.Background, flow);
+    }
+
+    /// <summary>How far right of the screen <see cref="FrameView.Ahead"/> looks: the widest side area with the largest shift, and half an object.</summary>
+    public const int AheadReach = 2 * BackgroundAdapter.MaxMargin + 32;
+    private bool _aheadOn;
+
+    /// <summary>
+    /// The objects to come, in a level's horizontal parts. A lost life or a level's end runs in other modes, which clear
+    /// the camera mode while the level is still on screen: there the last answer (horizontal or not) holds.
+    /// </summary>
+    private void BuildAhead(FrameView view, GameFlow flow)
+    {
+        var level = flow.Logic.Level;
+        if (level.Mode == GameMode.Level) _aheadOn = (level.CameraMode & CameraModes.Vertical) == 0;
+        if (BackgroundMargin > 0 && _aheadOn && flow.ScreenIsLevel) flow.Logic.Objects!.ListAhead(view.Ahead, AheadReach);
+        else view.Ahead.Clear();
     }
 
     private int _boxSerial;
@@ -142,6 +161,18 @@ public sealed class FrameViewBuilder
             waiting++;
         }
         view.WaitingCount = waiting;
+
+        // N18: above the screen; the helper slots between (yo-yo, effects) are left out, they are shown and hidden by other rules.
+        int above = 0;
+        for (int slot = 0; slot < ObjectTable.Slots; slot++)
+        {
+            if (slot is > ObjectTable.PlayerSlot and < ObjectTable.FirstEnemySlot || !o[slot].IsAboveScreen) continue;
+            int picture = o[slot].Frame;
+            if (picture is >= 0x7C and < 0x80) continue;
+            view.Above[above] = Entity(o, slot, picture, count + waiting + above);
+            above++;
+        }
+        view.AboveCount = above;
     }
 
     private void Add(FrameView view, ObjectTable o, int slot, ref int count)

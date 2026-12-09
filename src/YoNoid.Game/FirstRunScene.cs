@@ -64,7 +64,7 @@ public sealed class FirstRunScene(FirstRunSetup setup, Func<IScene?> startGame) 
         }
     }
 
-    public void RenderAudio(Span<float> stereo, SoundStyle style) => stereo.Clear();
+    public void RenderAudio(Span<float> stereo, GameOptions options) => stereo.Clear();
 
     public string? TakeNotice()
     {

@@ -7,7 +7,7 @@ using YoNoid.Core.Tests.Replay;
 namespace YoNoid.Core.Tests.Classic;
 
 /// <summary>The logic's state that the classic adapter reads and writes (decision 0006). World and flow are optional.</summary>
-public sealed class ClassicTarget(PlayerState player, LevelState level, WorldState? world = null, FlowState? flow = null, GameContent? content = null)
+public sealed class ClassicTarget(PlayerState player, LevelState level, WorldState? world = null, FlowState? flow = null, GameContent? content = null, SceneState? scenes = null)
 {
     /// <summary>The content the logic plays, to turn the original's pointers into positions in it (paths).</summary>
     public GameContent? Content { get; } = content;
@@ -15,9 +15,15 @@ public sealed class ClassicTarget(PlayerState player, LevelState level, WorldSta
     public LevelState Level { get; } = level;
     public WorldState? World { get; } = world;
     public FlowState? Flow { get; } = flow;
+    public SceneState? Scenes { get; } = scenes;
 
     public WorldState W => World ?? throw new InvalidOperationException("No world state in this target.");
     public FlowState F => Flow ?? throw new InvalidOperationException("No flow state in this target.");
+
+    public SceneState S => Scenes ?? throw new InvalidOperationException("No scene state in this target.");
+
+    /// <summary>The whole game: play, flow and scenes.</summary>
+    public static ClassicTarget Of(GameFlow flow) => new(flow.Logic.Player, flow.Logic.Level, flow.Logic.Objects?.World, flow.Flow, flow.Logic.Content, flow.Scenes);
 
     public static ClassicTarget Of(PlayerLogic logic, FlowState? flow = null) => new(logic.Player, logic.Level, logic.Objects?.World, flow, logic.Content);
 }
@@ -32,17 +38,104 @@ public sealed record ClassicCell(string Name, int Address, Func<ClassicTarget, b
 /// </summary>
 public static class ClassicState
 {
+    /// <summary>A byte the original uses twice (N19): while <paramref name="Active"/> the scene's field holds it, else the level code's.</summary>
+    private sealed record SharedByte(Func<SceneState, bool> Active, Func<SceneState, byte> Get, Action<SceneState, byte> Set);
+
+    private static readonly Dictionary<int, SharedByte[]> SharedBytes = MakeSharedBytes();   // (first: the cells below look their address up)
+
+    private static Dictionary<int, SharedByte[]> MakeSharedBytes()
+    {
+        var shared = new Dictionary<int, SharedByte[]>();
+        void Share(int address, SharedByte b) => shared[address] = [.. shared.GetValueOrDefault(address, []), b];   // (the contest and the minigame share some)
+        void Text(int address, Func<TextBox, byte> get, Action<TextBox, byte> set) =>
+            Share(address, new(s => s.Text.Active, s => get(s.Text), (s, v) => set(s.Text, v)));
+        Text(0xA8, t => t.Index, (t, v) => t.Index = v);
+        Text(0xAC, t => t.AddressLow, (t, v) => t.AddressLow = v);
+        Text(0xCE, t => t.MessageLow, (t, v) => t.MessageLow = v);
+        Text(0xCF, t => t.MessageHigh, (t, v) => t.MessageHigh = v);
+        for (int i = 0; i < 0x20; i++)
+        {
+            int at = i;
+            if ((at & 0x0F) >= ObjectSystem.FirstEnemySlot) Text(0x380 + at, t => t.Buffer[at], (t, v) => t.Buffer[at] = v);
+        }
+        void Moles(int address, Func<MoleGame, byte> get, Action<MoleGame, byte> set) =>
+            Share(address, new(s => s.Moles.Active, s => get(s.Moles), (s, v) => set(s.Moles, v)));
+        Moles(0xD0, m => m.Score, (m, v) => m.Score = v);
+        Moles(0xB0, m => m.Goal, (m, v) => m.Goal = v);
+        Moles(0x90, m => m.ClockLow, (m, v) => m.ClockLow = v);
+        Moles(0x91, m => m.ClockHigh, (m, v) => m.ClockHigh = v);
+        Moles(0x75, m => m.ScheduleHigh, (m, v) => m.ScheduleHigh = v);
+        Moles(0xC8, m => m.Ticks, (m, v) => m.Ticks = v);
+        Moles(0xA6, m => m.Swing, (m, v) => m.Swing = v);
+        Moles(0xCB, m => m.Moved, (m, v) => m.Moved = v);
+        Moles(0xB5, m => m.HammerStep, (m, v) => m.HammerStep = v);
+        for (int i = 3; i < 6; i++)
+        {
+            int at = i;
+            Share(0x356 + at, new(s => s.Moles.HasTiles, s => s.Moles.ClockTiles[at], (s, v) => s.Moles.ClockTiles[at] = v));
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            int at = i;
+            Share(MoleGame.ScoreRowAt + at, new(s => s.Moles.HasTiles, s => s.Moles.ScoreRow[at], (s, v) => s.Moles.ScoreRow[at] = v));
+        }
+        void Contest(int address, Func<ContestState, byte> get, Action<ContestState, byte> set) =>
+            Share(address, new(s => s.Contest.Active, s => get(s.Contest), (s, v) => set(s.Contest, v)));
+        Contest(0x94, c => c.Streak, (c, v) => c.Streak = v);
+        Contest(0x95, c => c.Verdict, (c, v) => c.Verdict = v);
+        Contest(0x97, c => c.LeftCount, (c, v) => c.LeftCount = v);
+        Contest(0x98, c => c.RightCount, (c, v) => c.RightCount = v);
+        Contest(0x9A, c => c.ChosenCard, (c, v) => c.ChosenCard = v);
+        Contest(0x9B, c => c.DealtCard, (c, v) => c.DealtCard = v);
+        Contest(0x9C, c => c.ChosenCell, (c, v) => c.ChosenCell = v);
+        Contest(0x9D, c => c.DealtCell, (c, v) => c.DealtCell = v);
+        Contest(0xCC, c => c.ValueB, (c, v) => c.ValueB = v);
+        Contest(0xCD, c => c.ValueA, (c, v) => c.ValueA = v);
+        Contest(0xDA, c => c.PictureLow, (c, v) => c.PictureLow = v);
+        Contest(0xDB, c => c.PictureHigh, (c, v) => c.PictureHigh = v);
+        Contest(0xDE, c => c.Power, (c, v) => c.Power = v);
+        Contest(0xED, c => c.LeftTaken, (c, v) => c.LeftTaken = v);
+        Contest(0xEE, c => c.RightTaken, (c, v) => c.RightTaken = v);
+        Contest(0x7D8, c => c.DoubleDigit, (c, v) => c.DoubleDigit = v);
+        Contest(0x90, c => c.Half, (c, v) => c.Half = v);
+        Contest(0x91, c => c.Cursor, (c, v) => c.Cursor = v);
+        Contest(0xB0, c => c.Ticks, (c, v) => c.Ticks = v);
+        return shared;
+    }
+
+    /// <summary>A level code's cell, read from and written to the scene that is using its byte, if one is.</summary>
+    private static ClassicCell LevelCell(string name, int address, Func<ClassicTarget, byte> get, Action<ClassicTarget, byte> set)
+    {
+        if (!SharedBytes.TryGetValue(address, out var owners)) return new(name, address, get, set);
+        SharedByte? Owner(ClassicTarget t) => t.Scenes is { } s ? Array.Find(owners, o => o.Active(s)) : null;
+        return new(name, address, t => Owner(t) is { } o ? o.Get(t.S) : get(t),
+            (t, v) =>
+            {
+                if (Owner(t) is { } o) o.Set(t.S, v);
+                else set(t, v);
+            });
+    }
+
     private static ClassicCell P(string name, int address, Func<PlayerState, byte> get, Action<PlayerState, byte> set) =>
-        new(name, address, t => get(t.Player), (t, v) => set(t.Player, v));
+        LevelCell(name, address, t => get(t.Player), (t, v) => set(t.Player, v));
 
     private static ClassicCell L(string name, int address, Func<LevelState, byte> get, Action<LevelState, byte> set) =>
-        new(name, address, t => get(t.Level), (t, v) => set(t.Level, v));
+        LevelCell(name, address, t => get(t.Level), (t, v) => set(t.Level, v));
 
     private static ClassicCell W(string name, int address, Func<WorldState, byte> get, Action<WorldState, byte> set) =>
-        new(name, address, t => get(t.W), (t, v) => set(t.W, v));
+        LevelCell(name, address, t => get(t.W), (t, v) => set(t.W, v));
 
     private static ClassicCell F(string name, int address, Func<FlowState, byte> get, Action<FlowState, byte> set) =>
-        new(name, address, t => get(t.F), (t, v) => set(t.F, v));
+        LevelCell(name, address, t => get(t.F), (t, v) => set(t.F, v));
+
+    private static ClassicCell S(string name, int address, Func<SceneState, byte> get, Action<SceneState, byte> set) =>
+        new(name, address, t => get(t.S), (t, v) => set(t.S, v));
+
+    private static IEnumerable<ClassicCell> SArray(string name, int address, Func<SceneState, byte[]> array, int count, int step = 1) =>
+        Enumerable.Range(0, count).Select(i => S($"{name}[{i}]", address + i * step, s => array(s)[i], (s, v) => array(s)[i] = v));
+
+    private static IEnumerable<ClassicCell> SArray(string name, int address, Func<SceneState, Memory<byte>> part, int count) =>
+        Enumerable.Range(0, count).Select(i => S($"{name}[{i}]", address + i, s => part(s).Span[i], (s, v) => part(s).Span[i] = v));
 
     private static IEnumerable<ClassicCell> WArray(string name, int address, Func<WorldState, byte[]> array, int count, int first = 0) =>
         Enumerable.Range(first, count).Select(i => W($"{name}[{i}]", address + i, w => array(w)[i], (w, v) => array(w)[i] = v));
@@ -274,6 +367,67 @@ public static class ClassicState
         F("DemoButtons", 0xEF, f => f.DemoButtons, (f, v) => f.DemoButtons = v),
     ];
 
+    /// <summary>The scene screens' own bytes (N19), in captures with all of the RAM.</summary>
+    public static readonly ClassicCell[] Scenes =
+    [
+        S("Pressed", 0x65, s => (byte)s.Pressed, (s, v) => s.Pressed = (Buttons)v),
+        S("Held", 0x67, s => (byte)s.Held, (s, v) => s.Held = (Buttons)v),
+        S("TitleIdleTicks", 0xE4, s => s.TitleIdleTicks, (s, v) => s.TitleIdleTicks = v),
+        S("Text.AddressHigh", 0xAB, s => s.Text.AddressHigh, (s, v) => s.Text.AddressHigh = v),
+        S("Text.WaitFrames", 0xE7, s => s.Text.WaitFrames, (s, v) => s.Text.WaitFrames = v),
+        S("Progress", 0x8E, s => s.Progress, (s, v) => s.Progress = v),
+    ];
+
+    /// <summary>The closing box before the minigame; in the end of the video queue's buffer, so compared only while it closes (mode 3 sub-mode 2).</summary>
+    public static readonly ClassicCell[] ClosingBox =
+    [
+        S("ClosingBox.Rows", 0x570, s => s.ClosingBox.Rows, (s, v) => s.ClosingBox.Rows = v),
+        S("ClosingBox.Columns", 0x571, s => s.ClosingBox.Columns, (s, v) => s.ClosingBox.Columns = v),
+        S("ClosingBox.NextRows", 0x572, s => s.ClosingBox.NextRows, (s, v) => s.ClosingBox.NextRows = v),
+        S("ClosingBox.NextColumns", 0x573, s => s.ClosingBox.NextColumns, (s, v) => s.ClosingBox.NextColumns = v),
+        S("ClosingBox.Tile", 0x574, s => s.ClosingBox.Tile, (s, v) => s.ClosingBox.Tile = v),
+        .. SArray("ClosingBox.X", 0x576, s => s.ClosingBox.X, 4, 2),
+        .. SArray("ClosingBox.Y", 0x577, s => s.ClosingBox.Y, 4, 2),
+    ];
+
+    /// <summary>The minigame's play: the bytes it does not share with the level code.</summary>
+    public static readonly ClassicCell[] Moles =
+    [
+        S("Moles.ScheduleLow", 0x74, s => s.Moles.ScheduleLow, (s, v) => s.Moles.ScheduleLow = v),
+        S("Moles.LastDirection", 0xE6, s => s.Moles.LastDirection, (s, v) => s.Moles.LastDirection = v),
+        .. SArray("Moles.ClockTiles", 0x356, s => s.Moles.ClockTiles, 3),
+        .. SArray("Moles.ScoreRowEnd", 0x4F0, s => s.Moles.ScoreRow.AsMemory(6), 15),
+    ];
+
+    /// <summary>The contest: the bytes it does not share with the level code.</summary>
+    public static readonly ClassicCell[] Contest =
+    [
+        S("Contest.Countdown", 0x3FF, s => s.Contest.Countdown, (s, v) => s.Contest.Countdown = v),
+        S("Contest.TripleDigit", 0x7D9, s => s.Contest.TripleDigit, (s, v) => s.Contest.TripleDigit = v),
+        .. SArray("Contest.CountdownTop", 0x3F6, s => s.Contest.CountdownTiles.AsMemory(0), 3),
+        .. SArray("Contest.CountdownBottom", 0x3FC, s => s.Contest.CountdownTiles.AsMemory(3), 3),
+        .. SArray("Contest.Board", 0x5D0, s => s.Contest.Board, 0x10),
+        .. SArray("Contest.Prizes", 0x5E0, s => s.Contest.Prizes, 0x14),
+        .. SArray("Contest.Cards", 0x786, s => s.Contest.Cards, 43),
+    ];
+
+    /// <summary>Every byte of the scenes.</summary>
+    public static IEnumerable<ClassicCell> AllScenes => Scenes.Concat(ClosingBox).Concat(Moles).Concat(Contest);
+
+    /// <summary>The scene bytes that only mean something while their scene runs (other code writes over them in the original): the differences of the running one.</summary>
+    public static List<string> RunningSceneDifferences(ClassicTarget t, CaptureFrame f)
+    {
+        var contest = t.Level.Mode == GameMode.Contest && t.Level.SubMode >= 7 ? Differences(Contest, t, f) : [];
+        if (contest.Count > 0) return contest;
+        if (t.Level.Mode == GameMode.LevelClear && t.Level.SubMode == 2) return Differences(ClosingBox, t, f);
+        if (t.Level.Mode == GameMode.Minigame && t.Level.SubMode >= 2) return Differences(t.S.Moles is { ClockLow: 0, ClockHigh: 0 } ? Moles[1..] : Moles, t, f);   // (the schedule is picked by the first step)
+        // The message being typed ($0380) up to its end; what lies behind it is leftovers.
+        var text = t.S.Text;
+        if (!text.Typing) return [];
+        int length = Array.IndexOf(text.Buffer, (byte)0) + 1;
+        return Enumerable.Range(0, length).Where(i => text.Buffer[i] != f.Ram(0x380 + i)).Select(i => $"Text[{i}] {text.Buffer[i]:X2}/{f.Ram(0x380 + i):X2}").ToList();
+    }
+
     /// <summary>A player, level or yo-yo cell by name.</summary>
     public static ClassicCell Get(string name) => Player.Concat(Level).Concat(Yoyo).Single(c => c.Name == name);
 
@@ -297,12 +451,19 @@ public static class ClassicState
         foreach (var c in Flow) c.Set(t, f.Ram(c.Address));
     }
 
+    public static void LoadScenes(CaptureFrame f, ClassicTarget t)
+    {
+        foreach (var c in AllScenes) c.Set(t, f.Ram(c.Address));
+        for (int i = 0; i < t.S.Text.Buffer.Length; i++) t.S.Text.Buffer[i] = f.Ram(0x380 + i);
+    }
+
     /// <summary>Every group the target has.</summary>
     public static void Load(CaptureFrame f, ClassicTarget t)
     {
         LoadPlayer(f, t);
         if (t.World != null) LoadWorld(f, t);
         if (t.Flow != null) LoadFlow(f, t);
+        if (t.Scenes != null) LoadScenes(f, t);
     }
 
     /// <summary>Some columns of every slot into a bare object table (sprite list tests).</summary>

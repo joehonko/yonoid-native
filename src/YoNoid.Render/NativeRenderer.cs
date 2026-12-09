@@ -72,6 +72,8 @@ public sealed partial class NativeRenderer
             if (value is < 0 or > MaxMargin) throw new ArgumentOutOfRangeException(nameof(value), $"Margin must be 0-{MaxMargin}.");
             if (value == _margin) return;
             _margin = value;
+            _autoShift.Reset();
+            _observedTick = -1;   // the shift for the new width with the next picture
             Allocate();
         }
     }
@@ -82,10 +84,56 @@ public sealed partial class NativeRenderer
     /// <summary>The side shade of picture-only widescreen (decision 0003); wide gameplay draws the sides unshaded (0010).</summary>
     public const float DefaultSideShade = 0.5f;
 
+    /// <summary>The space above the level the option shows (decision 0014): Noid's height.</summary>
+    public const int SpaceAbove = 32;
+    private int _top;
+
+    /// <summary>
+    /// Space above (decision 0014): game lines added above the original's 240 (0 or <see cref="SpaceAbove"/>). With a level
+    /// on screen they show the map above the camera, and past the map's top its top row of tiles again;
+    /// other screens leave them black. Objects above the screen are drawn there; sprites are drawn as whole frames.
+    /// </summary>
+    public int TopMargin
+    {
+        get => _top;
+        set
+        {
+            if (value is < 0 or > SpaceAbove) throw new ArgumentOutOfRangeException(nameof(value), $"The space above must be 0-{SpaceAbove}.");
+            if (value == _top) return;
+            _top = value;
+            Allocate();
+        }
+    }
+
+    private int _shift;
+
+    /// <summary>
+    /// Widescreen shift (N23, decision 0016): game pixels the wide picture looks further right (positive) or left
+    /// (negative) than the original screen, at most <see cref="Margin"/>, so the original's 256 columns always stay in
+    /// the picture. Moves everything of a level (map, water strip, objects); the status bar and other screens stay centred.
+    /// </summary>
+    public int Shift
+    {
+        get => Math.Clamp(AutoShift ? _autoShift.Value : _shift, -_margin, _margin);
+        set => _shift = value;
+    }
+
+    private readonly PictureShift _autoShift = new();
+
+    /// <summary>The shift follows the game (<see cref="PictureShift"/>, advanced by <see cref="Observe"/>) instead of the value set; the game turns it on.</summary>
+    public bool AutoShift { get; set; }
+
+    /// <summary>The shift this view is drawn with: only a level is shifted.</summary>
+    public int DrawnShift(FrameView view) =>
+        view.Background.BandCount > 0 && view.Background.Bands[0].Layer == LayerKind.Level ? Shift : 0;
+
+    /// <summary>The picture's height in game pixels: 240 plus the space above.</summary>
+    public int GameHeight => Height + _top;
+
     /// <summary>The picture's width in game pixels: 256 plus the margins.</summary>
     public int GameWidth => Width + 2 * _margin;
     public int PictureWidth => GameWidth * _scale;
-    public int PictureHeight => Height * _scale;
+    public int PictureHeight => GameHeight * _scale;
 
     /// <summary>The sprite list of the last frame (for tests and debugging).</summary>
     public ClassicSpriteList Sprites => _sprites;
@@ -106,7 +154,6 @@ public sealed partial class NativeRenderer
     {
         _backgroundValue = new byte[PictureWidth * PictureHeight];
         _indices = new byte[PictureWidth * PictureHeight];
-        _shade = [];
         Array.Clear(_maps);
         AllocateWholeFrames();
     }
@@ -138,7 +185,7 @@ public sealed partial class NativeRenderer
         DrawBackground(view, indices);
         _sprites.Build(view);   // also in whole-frame mode, so the list's leftovers are right when the option goes off
         // Widescreen draws whole frames: the original's pieces are cut at its screen edge, which would slice objects at the side areas.
-        if (WholeFrameSprites || _margin > 0) DrawWholeFrames(view, indices);
+        if (WholeFrameSprites || _margin > 0 || _top > 0) DrawWholeFrames(view, indices);
         else DrawSprites(view, indices);
     }
 
@@ -152,7 +199,7 @@ public sealed partial class NativeRenderer
         else
             for (int i = 0; i < _indices.Length; i++) rgb[i] = colors[_indices[i]];
         if (_margin > 0 && !view.Effects.PictureOff) FadeSidesAtAreaChange(view, rgb);
-        if (_margin > 0 && SideShade > 0 && !view.Effects.PictureOff) ShadeSides(rgb);
+        if (_margin > 0 && SideShade > 0 && !view.Effects.PictureOff) ShadeSides(view, rgb);
     }
 
     /// <summary>Logic steps the side areas take to fade from the old part's picture after an area change (about half a second).</summary>
@@ -212,40 +259,85 @@ public sealed partial class NativeRenderer
         return Channel(16) | Channel(8) | Channel(0);
     }
 
-    /// <summary>Per picture column of the left side area (mirrored on the right): brightness in 1/256.</summary>
-    private int[] _shade = [];
-    private float _shadeFor = -1;
-
     /// <summary>Darkens the side areas, evenly from the original screen's edge to <see cref="SideShade"/> at the outer edge.</summary>
-    private void ShadeSides(Span<int> rgb)
+    private void ShadeSides(FrameView view, Span<int> rgb)
     {
-        int side = _margin * _scale, w = PictureWidth;
-        if (_shade.Length != side || _shadeFor != SideShade)
+        int w = PictureWidth, shift = DrawnShift(view);
+        Span<int> leftShade = stackalloc int[(_margin - shift) * _scale], rightShade = stackalloc int[(_margin + shift) * _scale];
+        FillShade(leftShade);
+        FillShade(rightShade);
+        ShadeLines(rgb[..(_top * _scale * w)], leftShade, rightShade);
+        Span<int> plain = stackalloc int[_margin * _scale];
+        FillShade(plain);
+        foreach (var band in view.Background.BandSpan)
         {
-            _shade = new int[side];
-            _shadeFor = SideShade;
-            for (int p = 0; p < side; p++)
-            {
-                float distance = (side - p - 0.5f) / side;   // 0 at the screen's edge, 1 at the picture's
-                _shade[p] = (int)MathF.Round(256 * (1 - Math.Clamp(SideShade, 0f, 1f) * distance));
-            }
+            var lines = rgb.Slice((band.FirstLine + _top) * _scale * w, band.LineCount * _scale * w);
+            if (band.Layer == LayerKind.Level || band.RepeatsAcross) ShadeLines(lines, leftShade, rightShade);
+            else ShadeLines(lines, plain, plain);
         }
-        for (int y = 0; y < PictureHeight; y++)
+    }
+
+    /// <summary>Brightness in 1/256 per picture column of a side area, from the picture's edge inwards.</summary>
+    private void FillShade(Span<int> shade)
+    {
+        for (int p = 0; p < shade.Length; p++)
         {
-            var line = rgb.Slice(y * w, w);
-            for (int p = 0; p < side; p++)
-            {
-                line[p] = Darken(line[p], _shade[p]);
-                line[w - 1 - p] = Darken(line[w - 1 - p], _shade[p]);
-            }
+            float distance = (shade.Length - p - 0.5f) / shade.Length;   // 0 at the screen's edge, 1 at the picture's
+            shade[p] = (int)MathF.Round(256 * (1 - Math.Clamp(SideShade, 0f, 1f) * distance));
+        }
+    }
+
+    private void ShadeLines(Span<int> rgb, ReadOnlySpan<int> left, ReadOnlySpan<int> right)
+    {
+        int w = PictureWidth;
+        for (int y = 0; y < rgb.Length; y += w)
+        {
+            var line = rgb.Slice(y, w);
+            for (int p = 0; p < left.Length; p++) line[p] = Darken(line[p], left[p]);
+            for (int p = 0; p < right.Length; p++) line[w - 1 - p] = Darken(line[w - 1 - p], right[p]);
         }
     }
 
     private static int Darken(int rgb, int f) =>
         ((rgb >> 16 & 0xFF) * f >> 8) << 16 | ((rgb >> 8 & 0xFF) * f >> 8) << 8 | (rgb & 0xFF) * f >> 8;
 
+    private readonly List<BandView> _bands = [];
+
+    /// <summary>
+    /// The bands to draw: the view's, after the ones that fill the space above (first line below 0). Those continue the
+    /// top level band upwards; a vertical page has 240 lines of its 256, so going up past a page's top skips 16.
+    /// </summary>
+    private List<BandView> Bands(FrameView view)
+    {
+        _bands.Clear();
+        var bands = view.Background.BandSpan;
+        if (_top > 0 && bands.Length > 0 && bands[0].Layer == LayerKind.Level)
+        {
+            int ly = bands[0].OriginY;
+            for (int y = -1; y >= -_top; y--)
+            {
+                bool skip = view.Camera.VerticalScrolling && ly > 0 && (ly & 255) == 0;
+                ly -= skip ? 17 : 1;
+                if (_bands.Count > 0 && !skip)
+                {
+                    var last = _bands[^1];
+                    (last.FirstLine, last.OriginY, last.LineCount) = (y, ly, last.LineCount + 1);
+                    _bands[^1] = last;
+                }
+                else _bands.Add(bands[0] with { FirstLine = y, OriginY = ly, LineCount = 1 });
+            }
+        }
+        foreach (var band in bands) _bands.Add(band);
+        return _bands;
+    }
+
     private void DrawBackground(FrameView view, Span<byte> indices)
     {
+        if (_top > 0)
+        {
+            indices[..(_top * _scale * PictureWidth)].Fill(ClassicPicture.Black);
+            _backgroundValue.AsSpan(0, _top * _scale * PictureWidth).Clear();
+        }
         var bg = view.Background;
         var palette = view.Effects.Palette;
         Index(bg.LevelChanges, _levelChanges);
@@ -253,14 +345,15 @@ public sealed partial class NativeRenderer
         byte backdrop = (byte)(palette[0] & 0x3F);
         Span<byte> colours = stackalloc byte[16];   // a background picture's 16 entries in the live palette
         Span<int> lineCells = stackalloc int[(Width + 2 * MaxMargin) / 8 + 2];   // a line's cells in the order drawn
-        int r = _scale, w = PictureWidth, m = _margin;
-        foreach (var band in bg.BandSpan)
+        int r = _scale, w = PictureWidth, m = _margin, shift = DrawnShift(view);
+        foreach (var band in Bands(view))
         {
             // Widescreen: a level band runs on into the side areas, a repeating strip (level 1's water) repeats its 256
             // columns; any other band is the original's 256 columns between black sides.
             bool repeat = m > 0 && band.RepeatsAcross;
             bool wideBand = m > 0 && (band.Layer == LayerKind.Level || repeat);
-            int xFrom = wideBand ? -m : 0, xTo = wideBand ? Width + m : Width;
+            // The shift (decision 0016) moves the wide bands; "left" is where game column 0 lies in the picture.
+            int xFrom = wideBand ? shift - m : 0, xTo = wideBand ? Width + m + shift : Width, left = wideBand ? m - shift : m;
             var sheet = _graphics.Bank(band.BackgroundBank);
             // A whole picture of the level or screen (N10) where one fits the band; the cells the game changed still come from the tiles.
             bool levelBand = band.Layer == LayerKind.Level;
@@ -271,11 +364,13 @@ public sealed partial class NativeRenderer
             bool sameSubRows = sheet == null || !band.BackgroundOn || (sheet.Scale == 1 && picture is not { Scale: > 1 });
             for (int i = 0; i < band.LineCount; i++)
             {
-                _sameSubRows[band.FirstLine + i] = sameSubRows;
+                if (band.FirstLine + i >= 0) _sameSubRows[band.FirstLine + i] = sameSubRows;
                 int ly = band.OriginY + i, row = ly >> 3, fineY = ly & 7;
+                // Above the map (an earthquake also shifts the camera there, where the original shows junk tiles on its top lines).
+                if (_top > 0 && levelBand && row < 0) row = 0;
                 for (int sy = 0; sy < r; sy++)
                 {
-                    int oy = (band.FirstLine + i) * r + sy;
+                    int oy = (band.FirstLine + i + _top) * r + sy;
                     var line = indices.Slice(oy * w, w);
                     var values = _backgroundValue.AsSpan(oy * w, w);
                     if (sy > 0 && sameSubRows)
@@ -293,8 +388,8 @@ public sealed partial class NativeRenderer
                     }
                     if (!band.BackgroundOn || sheet == null)
                     {
-                        line[((xFrom + m) * r)..((xTo + m) * r)].Fill(backdrop);
-                        values[((xFrom + m) * r)..((xTo + m) * r)].Clear();
+                        line[((xFrom + left) * r)..((xTo + left) * r)].Fill(backdrop);
+                        values[((xFrom + left) * r)..((xTo + left) * r)].Clear();
                         continue;
                     }
                     var map = Map(sheet.Scale);
@@ -319,13 +414,13 @@ public sealed partial class NativeRenderer
                             int cell = lineCells[visit];
                             (tile, pal, known, changed) = (cell & 0xFF, cell >> 8 & 3, (cell & 1 << 10) != 0, (cell & 1 << 11) != 0);
                         }
-                        if (!known && (x < 0 || x >= Width))
+                        if (!known && (x < 0 || x >= Width || band.FirstLine < 0))
                         {
-                            // Beside the original screen and outside the map: the background colour.
+                            // Beside or above the original screen and outside the map: the background colour.
                             for (; fineX < 8 && x < xTo; fineX++, x++)
                             {
-                                line.Slice((x + m) * r, r).Fill(backdrop);
-                                values.Slice((x + m) * r, r).Clear();
+                                line.Slice((x + left) * r, r).Fill(backdrop);
+                                values.Slice((x + left) * r, r).Clear();
                             }
                             continue;
                         }
@@ -338,7 +433,7 @@ public sealed partial class NativeRenderer
                             {
                                 var pictureRow = picture.Pixels.AsSpan(py * pw + px, 8 * ps);
                                 for (; fineX < 8 && x < xTo; fineX++, x++)
-                                    for (int sx = 0, sub = fineX * r, o = (x + m) * r; sx < r; sx++)
+                                    for (int sx = 0, sub = fineX * r, o = (x + left) * r; sx < r; sx++)
                                     {
                                         int entry = pictureRow[pmap[sub + sx]] & 15;
                                         values[o + sx] = (byte)(entry & 3);
@@ -355,14 +450,14 @@ public sealed partial class NativeRenderer
                             {
                                 byte v = pixels[tileRow + fineX];
                                 byte c = (byte)(palette[v == 0 ? 0 : palBase + v] & 0x3F);
-                                for (int o = (x + m) * r, end = o + r; o < end; o++)
+                                for (int o = (x + left) * r, end = o + r; o < end; o++)
                                 {
                                     values[o] = v;
                                     line[o] = c;
                                 }
                                 continue;
                             }
-                            for (int sx = 0, sub = fineX * r, o = (x + m) * r; sx < r; sx++)
+                            for (int sx = 0, sub = fineX * r, o = (x + left) * r; sx < r; sx++)
                             {
                                 byte v = pixels[tileRow + map[sub + sx]];
                                 values[o + sx] = v;
@@ -374,16 +469,16 @@ public sealed partial class NativeRenderer
                     // the level's start, where the level itself is the background colour).
                     if (repeat && bg.Level != 0 && _graphics.LevelWidth(bg.Level) is int levelWidth and > 0)
                     {
-                        int start = Math.Clamp(-view.Camera.CameraX, -m, Width + m), end = Math.Clamp(levelWidth - view.Camera.CameraX, -m, Width + m);
-                        if (start > -m)
+                        int start = Math.Clamp(-view.Camera.CameraX, xFrom, xTo), end = Math.Clamp(levelWidth - view.Camera.CameraX, xFrom, xTo);
+                        if (start > xFrom)
                         {
-                            line[..((start + m) * r)].Fill(backdrop);
-                            values[..((start + m) * r)].Clear();
+                            line[..((start + left) * r)].Fill(backdrop);
+                            values[..((start + left) * r)].Clear();
                         }
-                        if (end < Width + m)
+                        if (end < xTo)
                         {
-                            line[((end + m) * r)..].Fill(backdrop);
-                            values[((end + m) * r)..].Clear();
+                            line[((end + left) * r)..].Fill(backdrop);
+                            values[((end + left) * r)..].Clear();
                         }
                     }
                     // The original hides the leftmost 8 pixels (scroll seams); a wide level band draws from the map, which has none.

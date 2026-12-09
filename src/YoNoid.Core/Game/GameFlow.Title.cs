@@ -42,7 +42,7 @@ public sealed partial class GameFlow
                 x = 7;
                 Flow.Byte070B = 7;
             }
-            World.StatusTiles[StatusBar.ContinueLine + 1] = _tables.Fixed(0xD94A + x);
+            World.StatusTiles[StatusBar.ContinueLine + 1] = Content.Scenes.ContinueTiles[x];
             Job(0x2C);
             cursor = 0x97;
         }
@@ -58,37 +58,35 @@ public sealed partial class GameFlow
 
     private void TitleValues()
     {
-        Mem[0xC3] = 0;
-        Mem[0xC4] = 0;
+        Flow.StartBlink = 0;
+        Player.Jumping = 0;
         Flow.PlayerOneActive = 1;
-        for (int i = 0; i < 12; i++) World.TallyTiles[i] = _tables.Fixed(0xD9A8 + i);
-        for (int i = 0; i < 0x16; i++) World.StatusTiles[i] = _tables.Fixed(0xD9B4 + i);
+        Content.Scenes.TallyStart.CopyTo(World.TallyTiles, 0);
+        Content.Scenes.StatusStart.CopyTo(World.StatusTiles, 0);
+        // N18 (lives rule, decision 0014): the reserve a new game or a continue starts with.
+        int reserve = Logic.Objects!.Rules.Lives switch { LivesRule.Five => 4, LivesRule.Nine => 8, _ => -1 };
+        if (reserve >= 0) (World.StatusTiles[StatusBar.LivesOnes], World.StatusTiles[StatusBar.LivesOnesBottom]) = ((byte)(0x30 + reserve), (byte)(0x40 + reserve));
         ResetMagicIcon();
         World.Magic = Powers.None;
-        for (int i = 0; i < 6; i++)
-        {
-            Mem[0x0740 + i] = _tables.Fixed(0xD9B4 + i);
-            Mem[0x0746 + i] = _tables.Fixed(0xD9B4 + i);
-        }
-        Mem[0x0353] = 0;
+        // (the original also fills $0740-$074B and clears $0353: nothing in the ported game reads them)
         Level.SubMode++;
     }
 
     /// <summary>The score goes back to zeros and the next extra life to its first value.</summary>
     private void ResetScore()
     {
-        for (int i = 0; i < StatusBar.ScoreRowsLength; i++) World.StatusTiles[StatusBar.ScoreTop + i] = _tables.Fixed(0xD9D0 + i);
+        Content.Scenes.ScoreStart.CopyTo(World.StatusTiles, StatusBar.ScoreTop);
         World.StatusTiles[StatusBar.ExtraLifeTargetTens] = 0x30;
         World.StatusTiles[StatusBar.ExtraLifeTarget] = 0x32;
     }
 
     private void TitleMenu()
     {
-        Mem[0x0631] = (byte)(Level.FrameCounter < 0x20 ? 0xB6 : 0xB4);
+        O[1].Frame = Level.FrameCounter < 0x20 ? 0xB6 : 0xB4;
         Level.Level = 1;
         Flow.StartLevel = 1;
         if (Flow.LevelReached == 0) Flow.LevelReached = 1;
-        if ((Mem[0x65] & 0x10) != 0)
+        if ((Scenes.Pressed & Buttons.Start) != 0)
         {
             ResetScore();
             Level.CameraMode = CameraModes.None;
@@ -140,13 +138,13 @@ public sealed partial class GameFlow
         Player.ScreenX = 0x58;
         Player.SpriteFrame = 0xB5;
         int x = 0x97;
-        int pressed = Mem[0x65];
-        if ((pressed & 0x0C) != 0)
+        var pressed = Scenes.Pressed;
+        if ((pressed & (Buttons.Up | Buttons.Down)) != 0)
         {
-            if ((pressed & 0x0C) >= 8) x = 0x87;
+            if ((pressed & Buttons.Up) != 0) x = 0x87;
             Player.ScreenY = (byte)x;
         }
-        if ((pressed & 0x20) != 0)
+        if ((pressed & Buttons.Select) != 0)
         {
             if (x == Player.ScreenY) x = 0x87;
             Player.ScreenY = (byte)x;
@@ -157,14 +155,13 @@ public sealed partial class GameFlow
     private int TitleIdle()
     {
         if ((Level.FrameCounter & 0x3F) != 0) return 0;
-        Mem[0xE4]++;
-        int a = Mem[0xE4];
+        int a = ++Scenes.TitleIdleTicks;
         if (a == 8) return 2;
         if (a == 0x10) return 3;
         if (a != 0x18) return 0;
         Level.CameraMode = CameraModes.Demo;
         if ((byte)(World.StatusTiles[StatusBar.ExtraLifeTargetTens] + World.StatusTiles[StatusBar.ExtraLifeTarget]) != 0x62) ResetScore();
-        Mem[0xE4] = 0;
+        Scenes.TitleIdleTicks = 0;
         return 1;
     }
 
@@ -172,7 +169,6 @@ public sealed partial class GameFlow
     {
         Flow.TwoPlayers++;
         Player.MaxSpeed = 0x28;
-        Mem[0xC9] = 0x0C;
         Player.GravityRate = 8;
         Player.FractionX = 0;
         Player.WalkDistance = 0;

@@ -1,3 +1,5 @@
+using YoNoid.Core.Game;
+
 namespace YoNoid.Render;
 
 /// <summary>The menu's pages (N8 step 6; N13 step 2 split the game page into gameplay, saves and advanced).</summary>
@@ -10,7 +12,7 @@ public enum MenuKey { Up, Down, Left, Right, Confirm, Back }
 public enum MenuSetting
 {
     Widescreen, TvPixels, FillWindow, PictureScale, WholeFrameSprites, SpriteColours, SmoothArt, NoFlicker, Overscan,
-    CutSprites, Rewind, DisplayLock, PauseOnFocusLoss, Sound, WideGameplay,
+    CutSprites, Rewind, DisplayLock, PauseOnFocusLoss, Sound, SoundVolumes, WideGameplay, SpaceAbove,
     /// <summary>N16 step 3: a preset (MODERN, or the picture and sound part of RESET TO CLASSIC), several settings at once.</summary>
     Style,
     /// <summary>N13 step 4: the Gameplay page applied its rules (wide gameplay, checkpoints, timer) before a new game.</summary>
@@ -79,6 +81,8 @@ public sealed class MenuModel
         var o = host.Options;
         Entry Toggle(string label, MenuSetting setting, Func<bool> get, Action<bool> set, Func<bool>? enabled = null) =>
             new(label, () => get() ? "ON" : "OFF", _ => host.ChangeOption(setting, () => set(!get())), null, enabled);
+        Entry Mix(string label, Func<int> get, Action<int> set) =>
+            new(label, () => $"{get()}%", d => host.ChangeOption(MenuSetting.SoundVolumes, () => set(Math.Clamp(get() + 10 * d, 0, 100))), Enabled: () => host.HasSound);
         Entry Back() => new("BACK", Confirm: GoBack);
         _pages = new()
         {
@@ -99,6 +103,7 @@ public sealed class MenuModel
             [MenuPage.Picture] =
             [
                 Toggle("WIDESCREEN", MenuSetting.Widescreen, () => o.Widescreen, v => o.Widescreen = v),
+                Toggle("SPACE ABOVE", MenuSetting.SpaceAbove, () => o.SpaceAbove, v => o.SpaceAbove = v),   // N18, decision 0014
                 Toggle("TV PIXELS 8:7", MenuSetting.TvPixels, () => o.TvPixels, v => o.TvPixels = v),
                 Toggle("FILL WINDOW", MenuSetting.FillWindow, () => o.FillWindow, v => o.FillWindow = v),
                 new("PICTURE SCALE", () => o.PictureScale == 0 ? $"AUTO {host.ShownPictureScale}X" : $"{o.PictureScale}X", ChangeScale),
@@ -126,6 +131,8 @@ public sealed class MenuModel
                 new("VOLUME", () => $"{host.Volume * 100:F0}%", host.ChangeVolume,
                     Enabled: () => host.HasSound),
                 new("SOUND", () => host.Muted ? "OFF" : "ON", _ => host.ToggleMute(), Enabled: () => host.HasSound),
+                Mix("MUSIC", () => o.MusicVolume, v => o.MusicVolume = v),
+                Mix("EFFECTS", () => o.EffectsVolume, v => o.EffectsVolume = v),
                 new("SYNTH", () => o.Sound == SoundStyle.Clean ? "CLEAN STEREO" : "ORIGINAL",
                     _ => host.ChangeOption(MenuSetting.Sound, () => o.Sound = o.Sound == SoundStyle.Clean ? SoundStyle.Original : SoundStyle.Clean),
                     Enabled: () => host.HasSound),
@@ -145,6 +152,9 @@ public sealed class MenuModel
                     _ => _pending = _pending with { WideGameplay = !_pending.WideGameplay }) { Beta = true },
                 new(TimerLabel, () => Pending(_pending.Timer.ToString().ToUpperInvariant(), _pending.Timer != o.Timer),
                     d => _pending = _pending with { Timer = (Core.Game.TimerRule)(((int)_pending.Timer + d + 3) % 3) }),
+                // N18 (decision 0014): how many tries a game has.
+                new(LivesLabel, () => Pending(LivesText(_pending.Lives), _pending.Lives != o.Lives),
+                    d => _pending = _pending with { Lives = (LivesRule)(((int)_pending.Lives + d + 4) % 4) }),
                 new(CheckpointsLabel, () => Pending(_pending.Checkpoints ? "ON" : "OFF", _pending.Checkpoints != o.Checkpoints),
                     _ => _pending = _pending with { Checkpoints = !_pending.Checkpoints }) { Beta = true },
                 // N13 step 7: where the new game starts, among the levels reached on this PC (1 = the original's start).
@@ -183,6 +193,7 @@ public sealed class MenuModel
         [(MenuPage.Main, "ADVANCED")] = "TECHNICAL PICTURE AND TIMING SETTINGS",
         [(MenuPage.Main, "QUIT")] = "CLOSE THE GAME",
         [(MenuPage.Picture, "WIDESCREEN")] = "SHOW MORE OF THE LEVEL AT THE SIDES (PICTURE ONLY)",
+        [(MenuPage.Picture, "SPACE ABOVE")] = "MORE PICTURE OVER THE LEVEL, TO SEE NOID UP THERE",
         [(MenuPage.Picture, "TV PIXELS 8:7")] = "WIDER PIXELS, AS AN OLD TV SHOWED THE GAME",
         [(MenuPage.Picture, "FILL WINDOW")] = "STRETCH THE PICTURE TO FILL THE WHOLE WINDOW",
         [(MenuPage.Picture, "PICTURE SCALE")] = "HOW BIG A GAME PIXEL IS - AUTO FITS THE WINDOW",
@@ -193,10 +204,13 @@ public sealed class MenuModel
         [(MenuPage.Picture, "NO FLICKER")] = "SHOW EVERY SPRITE AT ONCE, WITHOUT THE NES FLICKER",
         [(MenuPage.Sound, "VOLUME")] = "LOUDER OR QUIETER (ALSO THE - AND + KEYS)",
         [(MenuPage.Sound, "SOUND")] = "SOUND ON OR OFF (ALSO THE M KEY)",
+        [(MenuPage.Sound, "MUSIC")] = "HOW LOUD THE SONGS ARE",
+        [(MenuPage.Sound, "EFFECTS")] = "HOW LOUD JUMPS, HITS AND OTHER SOUNDS ARE",
         [(MenuPage.Sound, "SYNTH")] = "THE NES SOUND, OR A CLEANER SOUND IN STEREO",
         [(MenuPage.Controls, "RESET TO DEFAULTS")] = "EVERY KEY AND BUTTON BACK AS IT WAS AT FIRST",
         [(MenuPage.Gameplay, WideLabel)] = "BETA: ENEMIES APPEAR AND ACT BEYOND THE SIDES OF THE SCREEN",
         [(MenuPage.Gameplay, TimerLabel)] = "SLOW: TWICE THE TIME. OFF: TIME NEVER RUNS OUT",
+        [(MenuPage.Gameplay, LivesLabel)] = "TRIES IN A GAME: 3 AS THE ORIGINAL, 5, 9 OR NO LIMIT",
         [(MenuPage.Gameplay, CheckpointsLabel)] = "BETA: A LOST LIFE RESTARTS AT THE LAST RESTART POINT PASSED",
         [(MenuPage.Gameplay, StartLabel)] = "A NEW GAME STARTS ON THIS LEVEL (ONES REACHED ON THIS PC)",
         [(MenuPage.Gameplay, ApplyLabel)] = "START A NEW GAME WITH THESE RULES AND THIS LEVEL",
@@ -236,8 +250,10 @@ public sealed class MenuModel
     public IEnumerable<(MenuPage Page, string Label, bool IsAction)> AllEntries =>
         _pages.SelectMany(p => p.Value.Select(e => (p.Key, e.Label, e.Action != null)));
 
-    private const string WideLabel = "WIDE GAMEPLAY", TimerLabel = "TIMER", CheckpointsLabel = "CHECKPOINTS", StartLabel = "START AT LEVEL",
+    private const string WideLabel = "WIDE GAMEPLAY", TimerLabel = "TIMER", LivesLabel = "LIVES", CheckpointsLabel = "CHECKPOINTS", StartLabel = "START AT LEVEL",
         ApplyLabel = "APPLY: NEW GAME";
+
+    private static string LivesText(LivesRule rule) => rule.Text().ToUpperInvariant();
 
     /// <summary>N16 step 3: the Main page's presets.</summary>
     public const string ModernLabel = "MODERN", ClassicLabel = "RESET TO CLASSIC";
@@ -265,10 +281,10 @@ public sealed class MenuModel
         _host.ChangeOption(MenuSetting.Style, () =>
         {
             o.ResetClassic();
-            (o.WideGameplay, o.Checkpoints, o.Timer) = (kept.WideGameplay, kept.Checkpoints, kept.Timer);   // the rules go below, with their new game
+            (o.WideGameplay, o.Checkpoints, o.Timer, o.Lives) = (kept.WideGameplay, kept.Checkpoints, kept.Timer, kept.Lives);   // the rules go below, with their new game
         });
         if (!rules) { Message = "RESET TO CLASSIC"; return; }
-        _host.ChangeOption(MenuSetting.Rules, () => (o.WideGameplay, o.Checkpoints, o.Timer) = (false, false, Core.Game.TimerRule.Original));
+        _host.ChangeOption(MenuSetting.Rules, () => (o.WideGameplay, o.Checkpoints, o.Timer, o.Lives) = (false, false, Core.Game.TimerRule.Original, LivesRule.Original));
         _host.NewGame(1);
         Message = null;
         Close();
@@ -302,6 +318,7 @@ public sealed class MenuModel
                 _host.Options.WideGameplay = rules.WideGameplay;
                 _host.Options.Checkpoints = rules.Checkpoints;
                 _host.Options.Timer = rules.Timer;
+                _host.Options.Lives = rules.Lives;
             });
         _host.NewGame(_startAt);
         _startAt = 1;

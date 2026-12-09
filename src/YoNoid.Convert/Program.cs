@@ -27,6 +27,8 @@ using YoNoid.RomTools;
 // Cleaner sound (N10c):
 //   ... -- --sound-sample   Writes packs/generated/preview/sound-sample/*.wav: a few songs in the original sound and
 //        the clean candidates (mono, stereo, stereo with reverb), from the ROM.
+//   ... -- --export-midi [--base <pack>] [--out <folder>]   Writes the songs as MIDI files (N21) into packs/generated/midi/,
+//        from the base pack's readable songs; needs no ROM.
 // First-run pack (N15): the pack the game plays from, built atomically into the player's folder:
 //   ... -- --setup [--rom <file.nes>] [--pack-dir <folder>]   Checks the ROM by SHA-1 (with or without its header),
 //        builds base, colour and smooth layers into a temporary folder, validates them, then puts them in place
@@ -36,7 +38,7 @@ string? romPath = null, outDir = null, palPath = null, exportArt = null, seal = 
 int level = 0;
 bool setup = false;
 string? packDir = null;
-bool preview = true, colourLayer = false, colours = true, smoothSample = false, smoothLayer = false, smooth = true, soundSample = false;
+bool preview = true, colourLayer = false, colours = true, smoothSample = false, smoothLayer = false, smooth = true, soundSample = false, exportMidi = false;
 int artScale = 4;
 for (int i = 0; i < args.Length; i++)
 {
@@ -52,6 +54,7 @@ for (int i = 0; i < args.Length; i++)
         case "--no-colours": colours = false; break;
         case "--smooth-sample": smoothSample = true; break;
         case "--sound-sample": soundSample = true; break;
+        case "--export-midi": exportMidi = true; break;
         case "--smooth-layer": smoothLayer = true; break;
         case "--no-smooth": smooth = false; break;
         case "--export-art" when i + 1 < args.Length: exportArt = args[++i]; break;
@@ -104,6 +107,28 @@ if (colourLayer)
         return code != 0 || !smooth || !GeneratedLayers.HasSmooth ? code : WriteSmooth(basePath, colourDir);
     }
     catch (Exception e) when (e is InvalidOperationException or IOException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
+}
+
+if (exportMidi)
+{
+    basePath ??= Path.Combine(FindUp("YoNoid.slnx", directory: true) ?? Directory.GetCurrentDirectory(), "packs", "generated", "base");
+    if (!File.Exists(Path.Combine(basePath, AssetPack.ManifestFile)))
+    {
+        Console.Error.WriteLine($"No base pack at {basePath}. Make it first: dotnet run -c Release --project src/YoNoid.Convert");
+        return 1;
+    }
+    try
+    {
+        string midiDir = Path.GetFullPath(outDir ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(basePath))!, "midi"));
+        foreach (string line in MidiExport.Write(ContentFiles.Load(PackStack.Load(basePath)), midiDir)) Console.WriteLine(line);
+        Console.WriteLine($"Written to {midiDir}");
+        return 0;
+    }
+    catch (Exception e) when (e is InvalidOperationException or IOException or FormatException)
     {
         Console.Error.WriteLine(e.Message);
         return 1;
@@ -219,7 +244,7 @@ var palette = palPath != null ? NesPalette.FromPalFile(palPath) : new NesPalette
 if (soundSample)
 {
     string sampleDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outDir))!, "preview", "sound-sample");
-    foreach (string line in SoundSample.Write(RomClassic.Build(rom), sampleDir)) Console.WriteLine(line);
+    foreach (string line in SoundSample.Write(RomSound.Build(new ObjectTables(rom)), sampleDir)) Console.WriteLine(line);
     return 0;
 }
 

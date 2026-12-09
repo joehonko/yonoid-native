@@ -16,7 +16,6 @@ public sealed partial class ObjectSystem
     private readonly PlayerState _player;
     private readonly LevelState _level;
     private readonly ProbeQueue _probes;
-    private readonly ClassicData _tables;
     private readonly GameContent _content;
 
     public WorldState World { get; }
@@ -25,13 +24,12 @@ public sealed partial class ObjectSystem
     /// <summary>The run's rules (decision 0010), set once when the run is made.</summary>
     public Game.GameRules Rules { get; set; }
 
-    public ObjectSystem(PlayerState player, LevelState level, ProbeQueue probes, ClassicData tables, GameContent content, WorldState? world = null)
+    public ObjectSystem(PlayerState player, LevelState level, ProbeQueue probes, GameContent content, WorldState? world = null)
     {
         _content = content;
         _player = player;
         _level = level;
         _probes = probes;
-        _tables = tables;
         World = world ?? new WorldState();
     }
 

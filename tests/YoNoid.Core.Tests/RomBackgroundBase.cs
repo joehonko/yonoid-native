@@ -77,7 +77,7 @@ public sealed class RomBackgroundBase(NesRom rom) : IBackgroundBase
             logic.Level.Mode = GameMode.Minigame;
             logic.Objects!.World.WorldFlags = 2;
         }
-        flow.Mem[0xDC] = (byte)variant;
+        logic.Level.StandStill = (byte)variant;   // $00DC
         try { flow.SetUpScreen(screen); }
         catch (NotSupportedException) { return null; }
         return (byte[])ppu.Nametables.Clone();

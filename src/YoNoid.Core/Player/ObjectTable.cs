@@ -69,6 +69,13 @@ public sealed class GameObject(ObjectTable? table = null)
     public bool WaitsBelow => InUse && Vertical == VerticalSide.Below;
     public bool WaitsAbove => InUse && Vertical == VerticalSide.Above;
 
+    /// <summary>
+    /// Just above the screen and not drawn (N18, decision 0014): pushed or jumped off the top (flags $81) or waiting above
+    /// ($31), with a screen byte that says so (the upper half, counted back from line 0).
+    /// </summary>
+    public bool IsAboveScreen => InUse && !Drawn && Y >= 0x80
+        && (Horizontal == HorizontalSide.PlayerAbove && Vertical == VerticalSide.None || Horizontal == HorizontalSide.None && Vertical == VerticalSide.Above);
+
     /// <summary>Flags 0: the slot is freed.</summary>
     public void Clear() => ClassicFlags = 0;
     /// <summary>Flags 3: in use, drawn, on screen.</summary>
@@ -156,8 +163,8 @@ public sealed class GameObject(ObjectTable? table = null)
     public byte Hits;
 
     /// <summary>
-    /// The 16 table columns in the original's RAM order ($0600, $0610, ... $06F0) as get/set pairs, for the classic views
-    /// of the state (the scene screens' RAM view and the test adapter).
+    /// The 16 table columns in the original's RAM order ($0600, $0610, ... $06F0) as get/set pairs, for the classic view
+    /// of the state (the test adapter).
     /// </summary>
     public static readonly (Func<GameObject, byte> Get, Action<GameObject, byte> Set)[] ClassicColumns =
     [

@@ -55,16 +55,39 @@ public class ContentPackTests
             var stack = new PackStack(AssetPack.Load(dir));
             Assert.True(ClassicFiles.Has(stack));
             var loaded = ClassicFiles.Load(stack);
-            for (int b = 0; b < ClassicData.BankCount; b++) Assert.Equal(data.ProgramBank(b), loaded.ProgramBank(b));
+            Assert.Equal(data.SpriteLayouts.Bytes, loaded.SpriteLayouts.Bytes);
             Assert.Equal(rom.Chr.ToArray(), loaded.Chr);
-            var t = new ObjectTables(rom);
-            Assert.Equal(t.Fixed(0xD874), loaded.Fixed(0xD874));
-            Assert.Equal(t.Screen(0xAA53), loaded.Screen(0xAA53));
-            Assert.Equal(t.InBank(3, 0xB1EA), loaded.InBank(3, 0xB1EA));
+            Assert.Equal(new ObjectTables(rom).InBankWord(0, 0x8005), loaded.SpriteLayouts.ReadWord(0x8005));
         }
         finally
         {
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>N20: saves made when this data was raw classic/ files must still load; a layer that changes it is other content.</summary>
+    [Fact]
+    public void The_scene_files_count_in_the_signature_only_in_a_layer()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "yonoid-signature-" + Guid.NewGuid().ToString("N"));
+        AssetPack Pack(string name, bool layer, params string[] files)
+        {
+            var b = new PackBuilder("test", null) { IsLayer = layer, Name = layer ? name : null };
+            foreach (string f in files) b.Add(f, "x"u8.ToArray());
+            b.Write(Path.Combine(root, name));
+            return AssetPack.Load(Path.Combine(root, name));
+        }
+        try
+        {
+            string before = ContentFiles.Signature(new PackStack(Pack("base", false, "content/kinds.json")));
+            var after = Pack("base", false, "content/kinds.json", "content/messages.txt", "content/sounds/s20.txt");
+            Assert.Equal(before, ContentFiles.Signature(new PackStack(after)));
+            Assert.NotEqual(before, ContentFiles.Signature(new PackStack(after, [Pack("texts", true, "content/messages.txt")])));
+            Assert.NotEqual(before, ContentFiles.Signature(new PackStack(after, [Pack("songs", true, "content/sounds/s20.txt")])));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
 

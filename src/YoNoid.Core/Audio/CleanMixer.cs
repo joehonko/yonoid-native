@@ -57,6 +57,9 @@ public sealed class CleanMixer
     /// <summary>Pan of each voice (-1 left .. 1 right) at full width.</summary>
     public float[] Pan { get; } = [-0.5f, 0.5f, 0f, 0f, 0f];
 
+    /// <summary>Volume of each voice (N21, <see cref="VoiceVolumes"/>); 1 = as the hardware plays it.</summary>
+    public float[] Gain { get; } = [1f, 1f, 1f, 1f, 1f];
+
     /// <summary>Stereo width: 0 = mono (both sides the same), 1 = the pans as set.</summary>
     public float Width { get; set; } = 1f;
 
@@ -155,12 +158,12 @@ public sealed class CleanMixer
         {
             // Equal-power pan; centre = 1 on both sides.
             double angle = (Math.Clamp(Pan[v] * width, -1f, 1f) + 1) * Math.PI / 4;
-            float l = (float)(Math.Cos(angle) * Math.Sqrt(2)), r = (float)(Math.Sin(angle) * Math.Sqrt(2));
+            float l = (float)(Math.Cos(angle) * Math.Sqrt(2)) * Gain[v], r = (float)(Math.Sin(angle) * Math.Sqrt(2)) * Gain[v];
             if (_started && (l != _gainL[v] || r != _gainR[v]))
             {
-                // A pan change moves the voice's present level from one side to the other without a jump in the sum.
-                _sumL += _levels[v] * VoiceGain[v] * (l - _gainL[v]);
-                _sumR += _levels[v] * VoiceGain[v] * (r - _gainR[v]);
+                // A change of pan or volume moves the voice's present level: a band-limited step, like any other.
+                float level = _levels[v] * VoiceGain[v];
+                AddStep(0, level * (l - _gainL[v]), level * (r - _gainR[v]));
             }
             _gainL[v] = l;
             _gainR[v] = r;
@@ -172,10 +175,15 @@ public sealed class CleanMixer
     private void AddStep(int voice, float at, int change)
     {
         _levels[voice] += change;
+        float d = change * VoiceGain[voice];
+        AddStep(at, d * _gainL[voice], d * _gainR[voice]);
+    }
+
+    private void AddStep(float at, float dl, float dr)
+    {
         int whole = (int)at;
         float frac = at - whole;
         var taps = Kernel[(int)(frac * Phases + 0.5f)];
-        float d = change * VoiceGain[voice], dl = d * _gainL[voice], dr = d * _gainR[voice];
         int b = whole + 1;   // buffer index of tap 0: sample whole - Half + 1, delayed by Half
         for (int k = 0; k < Taps; k++)
         {

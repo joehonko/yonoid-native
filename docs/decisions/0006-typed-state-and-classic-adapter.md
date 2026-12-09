@@ -31,3 +31,9 @@ scroll step. Replays compare those bytes with the captures. Real widescreen (dec
 - Spawn and removal edges become named distances in level coordinates, so real widescreen can later move them as one
   recorded gameplay change.
 - Some code reads less like the original's routines. Its doc comments keep the original's addresses for reference.
+
+## Follow-up (2026-12-08, N19)
+Point 6 is closed: the title, story, contest, minigame and ending use typed state too (`SceneState`), and `SceneRam` is
+gone. Bytes that the original uses for both a scene and the level are two fields with an explicit hand-over
+(`GameFlow.HandOver`); the adapter reads such an address from whichever owns it at that moment. The few without a clean
+start and end stay one field (point 4). List in `docs/rom-notes.md`, "N19".

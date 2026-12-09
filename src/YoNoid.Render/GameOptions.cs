@@ -54,6 +54,16 @@ public sealed class GameOptions
     /// </summary>
     public SoundStyle Sound { get; set; }
 
+    /// <summary>
+    /// Volume of the music and of the effects in percent, 0-100 in steps of 10 (N21, decision 0015), under the window's
+    /// overall volume. Sound only: the game is unchanged.
+    /// </summary>
+    public int MusicVolume { get; set; } = 100;
+    public int EffectsVolume { get; set; } = 100;
+
+    private static int Percent(string text) =>
+        int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int v) && v <= 100 ? (v + 5) / 10 * 10 : 100;
+
     /// <summary>Whole-frame sprites are drawn: chosen (F7), or needed by the sprite colours or the smoothed art.</summary>
     public bool DrawWholeFrames => WholeFrameSprites || SpriteColours != SpriteColours.Original || SmoothArt;
 
@@ -62,6 +72,9 @@ public sealed class GameOptions
 
     /// <summary>Widescreen (decision 0003): show up to 64 px more level on each side, as the window's shape allows; the game itself is unchanged. Key F1.</summary>
     public bool Widescreen { get; set; }
+
+    /// <summary>Space above (N18, decision 0014): 32 px more picture above the level, where Noid shows when he is above the original's screen; the game itself is unchanged.</summary>
+    public bool SpaceAbove { get; set; }
 
     /// <summary>
     /// Wide gameplay (N11, decision 0010; off by default): the side areas are play space. Objects appear 64 px further
@@ -76,35 +89,42 @@ public sealed class GameOptions
     /// <summary>How the level timer runs (N13, decision 0012): original, slow (twice the time) or off. Changes the original's gameplay: menu Gameplay page.</summary>
     public TimerRule Timer { get; set; }
 
+    /// <summary>How many tries a game has (N18, decision 0014): original (3), 5, 9 or infinite. Changes the original's gameplay: menu Gameplay page.</summary>
+    public LivesRule Lives { get; set; }
+
     /// <summary>The rules a new game starts with, from these options.</summary>
-    public GameRules Rules => new(WideGameplay, Checkpoints, Timer);
+    public GameRules Rules => new(WideGameplay, Checkpoints, Timer, Lives);
 
     /// <summary>The picture shows the side areas: widescreen chosen, or wide gameplay (always the full 64 px then).</summary>
     public bool ShowSides => Widescreen || WideGameplay;
 
     /// <summary>
     /// N16 step 3 (menu Main page RESET TO CLASSIC): everything as the released game: the picture and sound options and the
-    /// rules back to the original's (widescreen, sprite colours, smooth art, no flicker, sound, overscan, cut sprites,
-    /// whole-frame sprites; wide gameplay, checkpoints, timer). Personal settings stay: controls, volume, picture scale,
+    /// rules back to the original's (widescreen, space above, sprite colours, smooth art, no flicker, sound, music and effects
+    /// volume, overscan, cut sprites, whole-frame sprites; wide gameplay, checkpoints, timer, lives). Personal settings stay: controls, overall volume, picture scale,
     /// TV pixels, fill window, display lock, rewind, saves.
     /// </summary>
     public void ResetClassic()
     {
         Widescreen = false;
+        SpaceAbove = false;
         SpriteColours = SpriteColours.Original;
         SmoothArt = false;
         NoFlicker = false;
         Sound = SoundStyle.Original;
+        MusicVolume = EffectsVolume = 100;
         ShowOverscan = false;
         DrawCutSprites = false;
         WholeFrameSprites = false;
         WideGameplay = false;
         Checkpoints = false;
         Timer = TimerRule.Original;
+        Lives = LivesRule.Original;
     }
 
     /// <summary>True when every value <see cref="ResetClassic"/> sets is the original's.</summary>
-    public bool IsClassic => !Widescreen && SpriteColours == SpriteColours.Original && !SmoothArt && !NoFlicker && Sound == SoundStyle.Original
+    public bool IsClassic => !Widescreen && !SpaceAbove && SpriteColours == SpriteColours.Original && !SmoothArt && !NoFlicker && Sound == SoundStyle.Original
+        && MusicVolume == 100 && EffectsVolume == 100
         && !ShowOverscan && !DrawCutSprites && !WholeFrameSprites && Rules.IsOriginal;
 
     /// <summary>
@@ -147,37 +167,47 @@ public sealed class GameOptions
         if (classic) return o;
         try
         {
-            foreach (var line in File.ReadAllLines(PathToFile))
-            {
-                var parts = line.Split('=', 2);
-                if (parts.Length != 2) continue;
-                bool on = parts[1].Trim().Equals("on", StringComparison.OrdinalIgnoreCase);
-                switch (parts[0].Trim().ToLower(CultureInfo.InvariantCulture))
-                {
-                    case "noflicker": o.NoFlicker = on; break;
-                    case "showoverscan": o.ShowOverscan = on; break;
-                    case "pauseonfocusloss": o.PauseOnFocusLoss = on; break;
-                    case "drawcutsprites": o.DrawCutSprites = on; break;
-                    case "wholeframesprites": o.WholeFrameSprites = on; break;
-                    case "packs": o.Packs = parts[1].Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(); break;
-                    case "picturescale": o.PictureScale = int.TryParse(parts[1].Trim(), out int s) && s is >= 1 and <= 8 ? s : 0; break;
-                    case "spritecolours": o.SpriteColours = Enum.TryParse<SpriteColours>(parts[1].Trim(), ignoreCase: true, out var c) && Enum.IsDefined(c) ? c : SpriteColours.Original; break;
-                    case "smoothart": o.SmoothArt = on; break;
-                    case "sound": o.Sound = Enum.TryParse<SoundStyle>(parts[1].Trim(), ignoreCase: true, out var st) && Enum.IsDefined(st) ? st : SoundStyle.Original; break;
-                    case "widescreen": o.Widescreen = on; break;
-                    case "widegameplay": o.WideGameplay = on; break;
-                    case "checkpoints": o.Checkpoints = on; break;
-                    case "timer": o.Timer = Enum.TryParse<TimerRule>(parts[1].Trim(), ignoreCase: true, out var tr) && Enum.IsDefined(tr) ? tr : TimerRule.Original; break;
-                    case "tvpixels": o.TvPixels = on; break;
-                    case "fillwindow": o.FillWindow = on; break;
-                    case "displaylock": o.DisplayLock = on; break;
-                    case "rewind": o.Rewind = on; break;
-                    case "rewindmemory": o.RewindMemoryMb = int.TryParse(parts[1].Trim(), out int mb) && mb is >= 1 and <= 4096 ? mb : 64; break;
-                }
-            }
+            o.Read(File.ReadAllLines(PathToFile));
         }
         catch (Exception) { }   // no file yet, or unreadable: everything stays off
         return o;
+    }
+
+    /// <summary>Takes over the options of a file's lines; unknown lines are passed over.</summary>
+    public void Read(IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            var parts = line.Split('=', 2);
+            if (parts.Length != 2) continue;
+            bool on = parts[1].Trim().Equals("on", StringComparison.OrdinalIgnoreCase);
+            switch (parts[0].Trim().ToLower(CultureInfo.InvariantCulture))
+            {
+                case "noflicker": NoFlicker = on; break;
+                case "showoverscan": ShowOverscan = on; break;
+                case "pauseonfocusloss": PauseOnFocusLoss = on; break;
+                case "drawcutsprites": DrawCutSprites = on; break;
+                case "wholeframesprites": WholeFrameSprites = on; break;
+                case "packs": Packs = parts[1].Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(); break;
+                case "picturescale": PictureScale = int.TryParse(parts[1].Trim(), out int s) && s is >= 1 and <= 8 ? s : 0; break;
+                case "spritecolours": SpriteColours = Enum.TryParse<SpriteColours>(parts[1].Trim(), ignoreCase: true, out var c) && Enum.IsDefined(c) ? c : SpriteColours.Original; break;
+                case "smoothart": SmoothArt = on; break;
+                case "sound": Sound = Enum.TryParse<SoundStyle>(parts[1].Trim(), ignoreCase: true, out var st) && Enum.IsDefined(st) ? st : SoundStyle.Original; break;
+                case "musicvolume": MusicVolume = Percent(parts[1]); break;
+                case "effectsvolume": EffectsVolume = Percent(parts[1]); break;
+                case "widescreen": Widescreen = on; break;
+                case "spaceabove": SpaceAbove = on; break;
+                case "widegameplay": WideGameplay = on; break;
+                case "checkpoints": Checkpoints = on; break;
+                case "timer": Timer = Enum.TryParse<TimerRule>(parts[1].Trim(), ignoreCase: true, out var tr) && Enum.IsDefined(tr) ? tr : TimerRule.Original; break;
+                case "lives": Lives = LivesRules.Parse(parts[1]) ?? LivesRule.Original; break;
+                case "tvpixels": TvPixels = on; break;
+                case "fillwindow": FillWindow = on; break;
+                case "displaylock": DisplayLock = on; break;
+                case "rewind": Rewind = on; break;
+                case "rewindmemory": RewindMemoryMb = int.TryParse(parts[1].Trim(), out int mb) && mb is >= 1 and <= 4096 ? mb : 64; break;
+            }
+        }
     }
 
     public void Save()
@@ -186,29 +216,36 @@ public sealed class GameOptions
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(PathToFile)!);
-            File.WriteAllLines(PathToFile,
-            [
-                $"noflicker={(NoFlicker ? "on" : "off")}",
-                $"showoverscan={(ShowOverscan ? "on" : "off")}",
-                $"pauseonfocusloss={(PauseOnFocusLoss ? "on" : "off")}",
-                $"drawcutsprites={(DrawCutSprites ? "on" : "off")}",
-                $"wholeframesprites={(WholeFrameSprites ? "on" : "off")}",
-                $"packs={string.Join('|', Packs)}",
-                $"picturescale={(PictureScale == 0 ? "auto" : PictureScale.ToString(CultureInfo.InvariantCulture))}",
-                $"spritecolours={SpriteColours.ToString().ToLowerInvariant()}",
-                $"smoothart={(SmoothArt ? "on" : "off")}",
-                $"sound={Sound.ToString().ToLowerInvariant()}",
-                $"widescreen={(Widescreen ? "on" : "off")}",
-                $"widegameplay={(WideGameplay ? "on" : "off")}",
-                $"checkpoints={(Checkpoints ? "on" : "off")}",
-                $"timer={Timer.ToString().ToLowerInvariant()}",
-                $"tvpixels={(TvPixels ? "on" : "off")}",
-                $"fillwindow={(FillWindow ? "on" : "off")}",
-                $"displaylock={(DisplayLock ? "on" : "off")}",
-                $"rewind={(Rewind ? "on" : "off")}",
-                $"rewindmemory={RewindMemoryMb.ToString(CultureInfo.InvariantCulture)}",
-            ]);
+            File.WriteAllLines(PathToFile, Lines());
         }
         catch (Exception) { }
     }
+
+    /// <summary>The options as the file's lines.</summary>
+    public string[] Lines() =>
+    [
+        $"noflicker={(NoFlicker ? "on" : "off")}",
+        $"showoverscan={(ShowOverscan ? "on" : "off")}",
+        $"pauseonfocusloss={(PauseOnFocusLoss ? "on" : "off")}",
+        $"drawcutsprites={(DrawCutSprites ? "on" : "off")}",
+        $"wholeframesprites={(WholeFrameSprites ? "on" : "off")}",
+        $"packs={string.Join('|', Packs)}",
+        $"picturescale={(PictureScale == 0 ? "auto" : PictureScale.ToString(CultureInfo.InvariantCulture))}",
+        $"spritecolours={SpriteColours.ToString().ToLowerInvariant()}",
+        $"smoothart={(SmoothArt ? "on" : "off")}",
+        $"sound={Sound.ToString().ToLowerInvariant()}",
+        $"musicvolume={MusicVolume.ToString(CultureInfo.InvariantCulture)}",
+        $"effectsvolume={EffectsVolume.ToString(CultureInfo.InvariantCulture)}",
+        $"widescreen={(Widescreen ? "on" : "off")}",
+        $"spaceabove={(SpaceAbove ? "on" : "off")}",
+        $"widegameplay={(WideGameplay ? "on" : "off")}",
+        $"checkpoints={(Checkpoints ? "on" : "off")}",
+        $"timer={Timer.ToString().ToLowerInvariant()}",
+        $"lives={Lives.Text()}",
+        $"tvpixels={(TvPixels ? "on" : "off")}",
+        $"fillwindow={(FillWindow ? "on" : "off")}",
+        $"displaylock={(DisplayLock ? "on" : "off")}",
+        $"rewind={(Rewind ? "on" : "off")}",
+        $"rewindmemory={RewindMemoryMb.ToString(CultureInfo.InvariantCulture)}",
+    ];
 }

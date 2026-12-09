@@ -1,3 +1,4 @@
+using YoNoid.Core.Content;
 using YoNoid.Core.Player;
 using YoNoid.Core.Sprites;
 namespace YoNoid.Core.Game;
@@ -10,21 +11,10 @@ namespace YoNoid.Core.Game;
 /// </summary>
 public sealed partial class GameFlow
 {
-    private const int Score = 0xD0, Goal = 0xB0;
-    private const int ClockLow = 0x90, ClockHigh = 0x91;     // frames since the start (the schedule's time)
-    private const int Schedule = 0x74;                        // pointer to the schedule (bank 5)
-    private const int NextEntry = 0x8E;                       // the schedule's next entry
-    private const int MoleTicks = 0xC8;                           // +1 every frame; the clock digits move every 64
-    private const int Swing = 0xA6;                           // the hammer: bit 7 swinging, bit 6 its striking frames, $20 stunned
-    private const int Moved = 0xCB, HammerStep = 0xB5;              // the hammer's walking picture
-    private const int LastDirection = 0xE6;
-    private const int TimeTens = 0x0357, TimeOnes = 0x0358;   // the clock digits (top tiles; the bottom tiles follow 3 bytes later)
-    private const int ScoreRow = 0x04EB;                      // the score row: tile $50 per half, $51 per whole
+    private MoleGame Moles => Scenes.Moles;
 
     private SpriteListBuilder? _endProbe;
-    private byte _spriteEnd;   // $0013 as the sprite builder leaves it (an alias in Mem: never compared as a plain byte)
-    private byte _probeNext;   // $00A1 (likewise)
-    private byte _pointer74;   // $0074 (likewise)
+    private byte _spriteEnd;   // $0013 as the sprite builder leaves it
 
     /// <summary>Mode 4: two set-up frames, then the play every frame (the split turns on with the first).</summary>
     private void Minigame(Buttons held, Buttons pressed)
@@ -34,21 +24,21 @@ public sealed partial class GameFlow
             case 0:
                 ResetMagicIcon();
                 Level.SwayRestart = 0x80;
-                Mem[0x04EA] = 0x14;
-                for (int y = 0x14; y > 0; y--) Mem[0x04EA + y] = 0;
-                for (int y = 0; y < 6; y++) Mem[0x0356 + y] = _tables.Fixed(0xE268 + y);
+                Array.Clear(Moles.ScoreRow);
+                Moles.ScoreRow[0] = MoleGame.ScoreCells;
+                Content.Minigame.ClockStart.CopyTo(Moles.ClockTiles, 0);
                 World.WorldFlags = 2;
                 SetUpScreen(2);
                 Level.SubMode++;
                 return;
             case 1:
-                Mem[Score] = Mem[ClockLow] = Mem[ClockHigh] = Mem[MoleTicks] = 0;
-                Mem[0x0611] = 0xFF;
-                Mem[0x0621] = 0xCC;
-                Mem[0x0631] = 0x2F;
-                Mem[0x0601] = 3;
-                Mem[Goal] = _tables.Fixed(0xE2BB + Mem[Variant]);
-                Mem[0x0611] = _tables.Fixed(0xE2C0 + Mem[Variant]);
+                Moles.Score = Moles.ClockLow = Moles.ClockHigh = Moles.Ticks = 0;
+                O[1].X = 0xFF;
+                O[1].Y = 0xCC;
+                O[1].Frame = 0x2F;
+                O[1].Show();
+                Moles.Goal = Content.Minigame.Goals[Variant];
+                O[1].X = Content.Minigame.StartX[Variant];
                 Level.SubMode++;
                 return;
             case 2:
@@ -70,12 +60,12 @@ public sealed partial class GameFlow
         if (Level.SubMode == 3)
         {
             Level.Mode = GameMode.LevelClear;
-            World.WorldFlags = Mem[Score] >= Mem[Goal] ? (byte)0xFF : (byte)0xFE;
-            Mem[Variant] |= 0x80;
-            Mem[0x07D1] = Mem[0x07D2] = Mem[0x07D3] = 0x30;
-            Mem[0x07D5] = Mem[0x07D6] = Mem[0x07D7] = 0x40;
-            Mem[0x0732] = 0x31;
-            Mem[0x0738] = 0x41;
+            World.WorldFlags = Moles.Score >= Moles.Goal ? (byte)0xFF : (byte)0xFE;
+            Variant |= 0x80;
+            // For the tally: no time left, and 10 in its number.
+            for (int d = 1; d <= 3; d++) (World.TimerTiles[d], World.TimerTiles[d + 4]) = (0x30, 0x40);
+            World.TallyTiles[2] = 0x31;
+            World.TallyTiles[8] = 0x41;
             return;
         }
         Clock();
@@ -83,7 +73,7 @@ public sealed partial class GameFlow
         AnimateMoles();
         MoveHammer();
         Fade(Hits());   // (the original runs the fade on the slot its hit loop ends on)
-        Mem[MoleTicks]++;
+        Moles.Ticks++;
     }
 
     /// <summary>
@@ -93,7 +83,7 @@ public sealed partial class GameFlow
     private void RecordSpriteEnd()
     {
         if (Level.Mode != GameMode.Minigame) return;
-        _endProbe ??= new SpriteListBuilder(_tables.Bank(0));
+        _endProbe ??= new SpriteListBuilder(_classic.SpriteLayouts);
         var state = new SpriteState { FirstSlot = Level.SpriteOrderHint, SecondSlot = World.SecondSpriteSlot, LevelSetOverride = Flow.SpriteSet };
         Span<byte> scratch = stackalloc byte[256];
         _endProbe.Build(Player.Objects, state, Level.Level, scratch);
@@ -104,70 +94,80 @@ public sealed partial class GameFlow
 
     private void Clock()
     {
-        if (Mem[ClockLow] == 0)
+        if (Moles.ClockLow == 0)
         {
-            if (Mem[ClockHigh] == 0)
+            if (Moles.ClockHigh == 0)
             {
                 // The schedule: one of four per variant, by the frame counter's two low bits.
-                Mem[NextEntry] = 0;
+                Scenes.Progress = 0;
                 int fc = Level.FrameCounter;
-                int i = (Mem[Variant] - 1) & 0xFF;
+                int i = (Variant - 1) & 0xFF;
                 i = (i << 1 | (fc & 1)) & 0xFF;
                 i = (i << 1 | (fc >> 1 & 1)) & 0xFF;
-                i = (i << 1) & 0xFF;
-                Mem[Schedule] = Bank5(0x9591 + i);
-                Mem[Schedule + 1] = Bank5(0x9592 + i);
+                int schedule = Content.Minigame.Schedules[Content.Minigame.SchedulePicks[i]].ClassicAddress;
+                Moles.ScheduleLow = (byte)schedule;
+                Moles.ScheduleHigh = (byte)(schedule >> 8);
             }
         }
-        else if (Mem[ClockLow] == 0xFF) Mem[ClockHigh]++;
-        Mem[ClockLow]++;
-        if ((Mem[MoleTicks] & 0x3F) == 0) TickDown();
+        else if (Moles.ClockLow == 0xFF) Moles.ClockHigh++;
+        Moles.ClockLow++;
+        if ((Moles.Ticks & 0x3F) == 0) TickDown();
     }
 
     /// <summary>The clock digits lose one; at 00 the game ends (sub-mode 3). The status row is redrawn.</summary>
     private void TickDown()
     {
-        if (Mem[TimeOnes] == 0x30)
+        const int Tens = 1, Ones = 2;   // (the bottom tiles follow 3 bytes later)
+        var t = Moles.ClockTiles;
+        if (t[Ones] == 0x30)
         {
-            Mem[TimeTens]--;
-            Mem[TimeTens + 3]--;
-            Mem[TimeOnes] = 0x39;
-            Mem[TimeOnes + 3] = 0x49;
+            t[Tens]--;
+            t[Tens + 3]--;
+            t[Ones] = 0x39;
+            t[Ones + 3] = 0x49;
         }
         else
         {
-            Mem[TimeOnes + 3]--;
-            Mem[TimeOnes]--;
-            if (Mem[TimeOnes] == 0x30 && Mem[TimeTens] == 0x30) Level.SubMode = 3;
+            t[Ones + 3]--;
+            t[Ones]--;
+            if (t[Ones] == 0x30 && t[Tens] == 0x30) Level.SubMode = 3;
         }
         World.StatusRequests = 0x80;
     }
 
-    private byte ScheduleByte(int y) => Bank5(((Mem[Schedule] | Mem[Schedule + 1] << 8) + y) & 0xFFFF);
+    /// <summary>The schedule being played (the state keeps the original's address), or null.</summary>
+    private MoleSchedule? Schedule
+    {
+        get
+        {
+            int address = Moles.ScheduleLow | Moles.ScheduleHigh << 8;
+            foreach (var s in Content.Minigame.Schedules)
+                if (s.ClassicAddress == address) return s;
+            return null;
+        }
+    }
 
     /// <summary>When the clock reaches the next entry's time, a mole of its kind comes up in its hole (if a slot is free and the hole is empty).</summary>
     private void StartMoles()
     {
-        int y = Mem[NextEntry] * 4 & 0xFF;
-        if (ScheduleByte(y) != Mem[ClockHigh]) return;
-        if (ScheduleByte(y + 1) != Mem[ClockLow]) return;
-        byte hole = ScheduleByte(y + 2);
-        if (hole == 0xFF) return;
-        byte kind = ScheduleByte(y + 3);
-        int x = FreeSlotNotUsing(Mem[0x13]);
+        int next = Scenes.Progress & 0x3F;
+        if (Schedule is not { } schedule || next >= schedule.Moles.Length) return;
+        var (time, hole, kind) = schedule.Moles[next];
+        if (time != (Moles.ClockHigh << 8 | Moles.ClockLow)) return;
+        int x = FreeSlotNotUsing(_spriteEnd);
         if (x != 0 && !HoleTaken(hole))
         {
-            Mem[0x0680 + x] = hole;
-            Mem[0x0610 + x] = Bank5(0x97CB + hole);
-            Mem[0x0620 + x] = Bank5(0x97D7 + hole);
-            Mem[0x0600 + x] = 3;
-            Mem[0x0670 + x] = kind;
-            Mem[0x0660 + x] = Mem[NextEntry];
-            Mem[0x0640 + x] = 0;
-            Mem[0x0650 + x] = 0;
-            Mem[0x0630 + x] = 0x80;
+            O[x].Hole = hole;
+            O[x].X = Content.Minigame.HoleX[hole];
+            O[x].Y = Content.Minigame.HoleY[hole];
+            O[x].Show();
+            O[x].Kind = kind;
+            O[x].Entry = Scenes.Progress;
+            O[x].MoleState = 0;
+            O[x].MoleTimer = 0;
+            O[x].Frame = 0x80;
         }
-        Mem[NextEntry]++;
+        Scenes.Progress++;
     }
 
     /// <summary>The fixed bank's slot search ($F1C8): the last empty slot of 7-15, or 0 when a used slot's byte $0660 equals <paramref name="entry"/>.</summary>
@@ -176,8 +176,8 @@ public sealed partial class GameFlow
         int free = 0;
         for (int x = 7; x < 0x10; x++)
         {
-            if (Mem[0x0600 + x] == 0) free = x;
-            else if (Mem[0x0660 + x] == entry) return 0;
+            if (O[x].IsEmpty) free = x;
+            else if (O[x].Entry == entry) return 0;
         }
         return free;
     }
@@ -185,7 +185,7 @@ public sealed partial class GameFlow
     private bool HoleTaken(byte hole)
     {
         for (int y = 0x0F; y >= 7; y--)
-            if (Mem[0x0600 + y] == 3 && Mem[0x0680 + y] == hole) return true;
+            if (O[y].IsShown && O[y].Hole == hole) return true;
         return false;
     }
 
@@ -194,180 +194,183 @@ public sealed partial class GameFlow
     /// <summary>Each mole steps through its kind's timings (up, waiting, down, gone); hit moles blink until they go.</summary>
     private void AnimateMoles()
     {
-        if ((Mem[Swing] & 0x20) == 0)
+        if ((Moles.Swing & 0x20) == 0)
         {
+            var timings = Content.Minigame.MoleTimings;
             for (int x = 0x0F; x >= 7; x--)
             {
-                if (Mem[0x0640 + x] >= 0x80)
+                if (O[x].MoleState >= 0x80)
                 {
                     Fade(x);
                     continue;
                 }
-                if (Mem[0x0600 + x] != 3) continue;
-                int y = (Mem[0x0670 + x] * 4 + Mem[0x0640 + x]) & 0xFF;
-                Mem[0x0650 + x]++;
-                if (Mem[0x0650 + x] != Bank5(0x978E + y))
+                if (!O[x].IsShown) continue;
+                int y = (O[x].Kind * 4 + O[x].MoleState) & 0xFF;
+                O[x].MoleTimer++;
+                if (O[x].MoleTimer != timings[y >> 2][y & 3])
                 {
                     Blink(x);
                     continue;
                 }
-                if (Bank5(0x978F + y) == 0) Mem[0x0640 + x]++;
-                Mem[0x0650 + x] = 0;
-                Mem[0x0640 + x]++;
-                byte state = Mem[0x0640 + x];
+                y++;   // the next state's length; after the last kind comes the original's $FF
+                if (y < 40 && timings[y >> 2][y & 3] == 0) O[x].MoleState++;
+                O[x].MoleTimer = 0;
+                O[x].MoleState++;
+                byte state = O[x].MoleState;
                 if (state == 0xFF) continue;
                 if (state >= 4)
                 {
                     Remove(x);
                     continue;
                 }
-                int p = ((Mem[Variant] - 1) * 4) & 0xFF;
-                byte kind = Mem[0x0670 + x];
+                int p = ((Variant - 1) * 4) & 0xFF;
+                byte kind = O[x].Kind;
                 if (kind >= 4) p += 2;
                 if (kind == 8) p = 0x10;
                 if (kind == 9) p = 0x12;
                 if (state == 2) p++;
-                Mem[0x0630 + x] = Bank5(0x97B7 + p);
+                O[x].Frame = Content.Minigame.MolePictures[p];
             }
         }
         // (the original falls through to here also when the hammer is stunned: the RTS it branches to is this one's)
         else return;
-        if (--Mem[0x0655] == 0) Mem[0x0605] = 0;
+        if (--O[5].MoleTimer == 0) O[5].Clear();
     }
 
     /// <summary>A mole on its way up (state 0), or a lit bomb (kind 8, state 3), blinks every 16 frames between two pictures.</summary>
     private void Blink(int x)
     {
-        byte state = Mem[0x0640 + x];
+        byte state = O[x].MoleState;
         int y;
         if (state == 0) y = 0x80;
-        else if (state == 3 && Mem[0x0670 + x] == 8) y = 0x82;
+        else if (state == 3 && O[x].Kind == 8) y = 0x82;
         else return;
         if ((Level.FrameCounter & 0x10) == 0) y++;
-        Mem[0x0630 + x] = (byte)y;
+        O[x].Frame = (byte)y;
     }
 
     private void Remove(int x)
     {
-        Mem[0x0600 + x] = 0;
-        Mem[0x0650 + x] = 0;
+        O[x].Clear();
+        O[x].MoleTimer = 0;
     }
 
     /// <summary>A hit mole (or slot 6): its timer runs down, then it goes; every 8 frames its picture moves between two.</summary>
     private void Fade(int x)
     {
-        if (--Mem[0x0650 + x] == 0) Remove(x);
-        byte t = Mem[0x0650 + x];
+        if (--O[x].MoleTimer == 0) Remove(x);
+        byte t = O[x].MoleTimer;
         if ((t & 7) != 7) return;
-        if ((t & 8) != 0) Mem[0x0630 + x]++;
-        else Mem[0x0630 + x]--;
+        if ((t & 8) != 0) O[x].Frame = (byte)(O[x].Frame + 1);
+        else O[x].Frame = (byte)(O[x].Frame - 1);
     }
 
     // ---- The hammer.
 
     private void MoveHammer()
     {
-        byte held = Mem[0x67], pressed = Mem[0x65];
-        if (Mem[Swing] == 0)
+        byte held = (byte)Scenes.Held, pressed = (byte)Scenes.Pressed;
+        if (Moles.Swing == 0)
         {
             Logic.Probes.Cancel(0);   // (the original clears both probe addresses' high bytes, $0400-$0401)
             Logic.Probes.Cancel(1);
             byte dir = (byte)(held & 0x0F);
             if (dir != 0)
             {
-                Mem[0x79] = dir;
-                Mem[Moved]++;
-                if ((held & 0x80) != 0) Mem[Moved]++;
+                Player.Facing = (Direction)dir;   // (the minigame keeps the pad's direction bits in the player's two directions)
+                Moles.Moved++;
+                if ((held & 0x80) != 0) Moles.Moved++;
             }
             else
             {
-                Mem[Moved] = 5;
-                Mem[HammerStep] = 1;
+                Moles.Moved = 5;
+                Moles.HammerStep = 1;
             }
-            if (dir == Mem[LastDirection])
+            if (dir == Moles.LastDirection)
             {
                 int bits = dir ^ pressed;
-                if ((bits & 1) != 0) Slide(0, 0x0610, +1);
-                if ((bits & 2) != 0) Slide(0, 0x0610, -1);
-                if ((bits & 4) != 0) Slide(1, 0x0620, +1);
-                if ((bits & 8) != 0) Slide(1, 0x0620, -1);
+                if ((bits & 1) != 0) SlideX(+1);
+                if ((bits & 2) != 0) SlideX(-1);
+                if ((bits & 4) != 0) SlideY(+1);
+                if ((bits & 8) != 0) SlideY(-1);
             }
             byte picture = 0x40;
-            byte facing = Mem[0x79];
-            if ((facing & 1) != 0) { ProbeAhead(Mem[0x0610] + 6, Mem[0x0620] - 9, 0); picture = 0x30; Mem[0x78] = 1; }
-            if ((facing & 2) != 0) { ProbeAhead(Mem[0x0610] - 6, Mem[0x0620] - 9, 0); picture = 0x38; Mem[0x78] = 2; }
-            if ((facing & 4) != 0) { ProbeAhead(Mem[0x0610], Mem[0x0620] - 3, 1); picture = 0x40; Mem[0x78] = 4; }
-            if ((facing & 8) != 0) { ProbeAhead(Mem[0x0610], Mem[0x0620] - 0x0F, 1); picture = 0x48; Mem[0x78] = 8; }
-            if (Mem[Moved] >= 5)
+            var facing = (byte)Player.Facing;
+            if ((facing & 1) != 0) { ProbeAhead(O[0].X + 6, O[0].Y - 9, 0); picture = 0x30; Player.HeldDirection = (Direction)1; }
+            if ((facing & 2) != 0) { ProbeAhead(O[0].X - 6, O[0].Y - 9, 0); picture = 0x38; Player.HeldDirection = (Direction)2; }
+            if ((facing & 4) != 0) { ProbeAhead(O[0].X, O[0].Y - 3, 1); picture = 0x40; Player.HeldDirection = (Direction)4; }
+            if ((facing & 8) != 0) { ProbeAhead(O[0].X, O[0].Y - 0x0F, 1); picture = 0x48; Player.HeldDirection = (Direction)8; }
+            if (Moles.Moved >= 5)
             {
-                Mem[Moved] = 0;
-                Mem[HammerStep]++;
-                if (Mem[HammerStep] >= 4) Mem[HammerStep] = 0;
-                Mem[0x0630] = (byte)(Mem[HammerStep] + picture);
+                Moles.Moved = 0;
+                Moles.HammerStep++;
+                if (Moles.HammerStep >= 4) Moles.HammerStep = 0;
+                O[0].Frame = (byte)(Moles.HammerStep + picture);
             }
         }
         SwingHammer(pressed);
     }
 
     /// <summary>One step of 2 px (4 with A held) unless the probe of that axis found a solid tile last frame.</summary>
-    private void Slide(int probe, int address, int sign)
+    private int SlideStep(int probe)
     {
         byte tile = Logic.Probes.Results[probe];
-        if (tile >= Level.SolidFrom && tile < Level.SolidBefore) return;
-        int d = (Mem[0x67] & 0x80) != 0 ? 4 : 2;
-        Mem[address] = (byte)(Mem[address] + sign * d);
+        if (tile >= Level.SolidFrom && tile < Level.SolidBefore) return 0;
+        return (Scenes.Held & Buttons.A) != 0 ? 4 : 2;
     }
+
+    private void SlideX(int sign) => O[0].X = (byte)(O[0].X + sign * SlideStep(0));
+    private void SlideY(int sign) => O[0].Y = (byte)(O[0].Y + sign * SlideStep(1));
 
     /// <summary>Queues the probe of an axis (slot 0 sideways, 1 up and down) for the next frame; remembers the direction.</summary>
     private void ProbeAhead(int x, int y, int slot)
     {
         Logic.Probes.Queue(slot, x & 0xFF, y & 0xFF, Level.FineX, Level.FineY, Level.PpuCtrl, 3);
-        _probeNext = (byte)(slot + 1);   // ($00A1: the queue's next slot; nothing in the minigame reads it)
-        Mem[LastDirection] = Mem[0x79];
+        Moles.LastDirection = (byte)Player.Facing;
     }
 
     private void SwingHammer(byte pressed)
     {
-        byte swing = Mem[Swing];
+        byte swing = Moles.Swing;
         if ((swing & 0x80) != 0)
         {
-            byte t = ++Mem[0x0650];
+            byte t = ++O[0].SwingFrames;
             if (t >= 0x0F)
             {
-                Mem[Swing] = 0;
+                Moles.Swing = 0;
                 return;
             }
             if (t >= 3 && t < 0x0D)
             {
-                Mem[Swing] = 0xC0;
-                Mem[0x0630] = (byte)((Mem[0x0630] | 5) & 0xFD);
+                Moles.Swing = 0xC0;
+                O[0].Frame = (byte)((O[0].Frame | 5) & 0xFD);
                 return;
             }
-            Mem[0x0630] = (byte)((Mem[0x0630] | 4) & 0xFC);
+            O[0].Frame = (byte)((O[0].Frame | 4) & 0xFC);
             return;
         }
         if (swing != 0)
         {
             // Stunned by a bomb: a countdown in $0640, the three figures jump, the hammer blinks.
-            if (--Mem[0x0640] == 0)
+            if (--O[0].StunFrames == 0)
             {
-                Mem[Swing] = 0;
-                Mem[0x060F] = Mem[0x060E] = Mem[0x060D] = 0;
-                Mem[0x78] = Mem[0x79] = 4;
+                Moles.Swing = 0;
+                for (int s = 15; s >= 13; s--) O[s].Clear();
+                Player.HeldDirection = Player.Facing = (Direction)4;
                 return;
             }
-            if ((Mem[0x0640] & 0x0F) == 0)
+            if ((O[0].StunFrames & 0x0F) == 0)
             {
-                byte y = (Mem[0x0640] & 0x10) != 0 ? (byte)0x34 : (byte)0x38;
-                for (int x = 0x0F; x >= 0x0D; x--) Mem[0x0620 + x] = y;
+                byte y = (O[0].StunFrames & 0x10) != 0 ? (byte)0x34 : (byte)0x38;
+                for (int x = 0x0F; x >= 0x0D; x--) O[x].Y = y;
             }
-            Mem[0x0630] = (Mem[0x0640] & 4) != 0 ? (byte)0x37 : (byte)0x36;
+            O[0].Frame = (O[0].StunFrames & 4) != 0 ? (byte)0x37 : (byte)0x36;
             return;
         }
         if ((pressed & 0x40) != 0)
         {
-            Mem[Swing] = 0x80;
-            Mem[0x0650] = 0;
+            Moles.Swing = 0x80;
+            O[0].SwingFrames = 0;
         }
     }
 
@@ -382,9 +385,9 @@ public sealed partial class GameFlow
     {
         for (int x = 0x0F; x >= 7; x--)
         {
-            if (Mem[0x0600 + x] != 3) continue;
+            if (!O[x].IsShown) continue;
             int code;
-            byte hy = Mem[0x0620], my = Mem[0x0620 + x];
+            byte hy = O[0].Y, my = O[x].Y;
             if (hy >= my)
             {
                 int d = hy - my;
@@ -397,7 +400,7 @@ public sealed partial class GameFlow
                 code = d < 0x0F ? 0x82 : 2;
                 if (d >= 0x1A) continue;
             }
-            byte hx = Mem[0x0610], mx = Mem[0x0610 + x];
+            byte hx = O[0].X, mx = O[x].X;
             int dx, near, far, sideways;
             if (hx >= mx) { dx = hx - mx; near = 0x12; far = 0x1D; sideways = 2; }
             else { dx = mx - hx; near = 0x10; far = 0x1B; sideways = 1; }
@@ -406,14 +409,13 @@ public sealed partial class GameFlow
             else if (dx < near && code == 2) y = 4;
             else if (dx < far && code is 0x81 or 0x82) y = sideways;
             if (y == 0) continue;
-            Mem[0x8C] = (byte)(y == 4 ? x : 0);
-            if (Mem[0x0670 + x] == 8 && Mem[0x0640 + x] == 3)
+            Level.SpriteOrderHint = (byte)(y == 4 ? x : 0);
+            if (O[x].Kind == 8 && O[x].MoleState == 3)
             {
                 Stun();
                 return 6;
             }
-            Mem[0x78] = (byte)y;
-            Mem[0x79] = (byte)y;
+            Player.HeldDirection = Player.Facing = (Direction)y;
             if (Strike(x)) return 5;
         }
         return 6;
@@ -422,20 +424,20 @@ public sealed partial class GameFlow
     /// <summary>A lit bomb: the hammer is stunned for 127 frames, every mole goes and the three figures stand in a row.</summary>
     private void Stun()
     {
-        Mem[Swing] = 0x20;
-        Mem[0x0640] = 0x7F;
-        Mem[0x0605] = 0;
-        Mem[0x067F] = Mem[0x067D] = 0;
-        Mem[0x067E] = 4;
+        Moles.Swing = 0x20;
+        O[0].StunFrames = 0x7F;
+        O[5].Clear();
+        O[15].Kind = O[13].Kind = 0;
+        O[14].Kind = 4;
         Snd(7);
         for (int x = 0x0F; x >= 7; x--)
         {
-            Mem[0x0600 + x] = Bank5(0x9D04 + x);
-            Mem[0x0610 + x] = Bank5(0x9D07 + x);
-            Mem[0x0620 + x] = Bank5(0x9D0A + x);
-            int p = ((Mem[Variant] - 1) * 4) & 0xFF;
-            if (Mem[0x0670 + x] >= 4) p += 2;
-            Mem[0x0630 + x] = (byte)(Bank5(0x97B7 + p) + 4);
+            O[x].ClassicFlags = Content.Minigame.StunFigures[x - 7][0];
+            O[x].X = Content.Minigame.StunFigures[x - 7][1];
+            O[x].Y = Content.Minigame.StunFigures[x - 7][2];
+            int p = ((Variant - 1) * 4) & 0xFF;
+            if (O[x].Kind >= 4) p += 2;
+            O[x].Frame = (byte)(Content.Minigame.MolePictures[p] + 4);
         }
     }
 
@@ -443,14 +445,14 @@ public sealed partial class GameFlow
     /// Returns whether it made a sound.</summary>
     private bool Strike(int x)
     {
-        if ((Mem[Swing] & 0x40) == 0) return false;
-        if (Mem[0x0640 + x] != 2) return false;
-        byte kind = Mem[0x0670 + x];
+        if ((Moles.Swing & 0x40) == 0) return false;
+        if (O[x].MoleState != 2) return false;
+        byte kind = O[x].Kind;
         if (kind is 8 or 9)
         {
-            Mem[0x0630 + x] = kind == 8 ? (byte)0x82 : (byte)0x89;
-            Mem[0x0640 + x] = 3;
-            Mem[0x0650 + x] = 0;
+            O[x].Frame = kind == 8 ? (byte)0x82 : (byte)0x89;
+            O[x].MoleState = 3;
+            O[x].MoleTimer = 0;
             if (kind == 9)
             {
                 TickDown();
@@ -459,15 +461,15 @@ public sealed partial class GameFlow
             Snd(0x0E);
             return true;
         }
-        Mem[0x0630 + x]++;
-        Mem[0x0640 + x] = 0xFF;
-        Mem[0x0650 + x] = 0x60;
-        Mem[0x0605] = 3;
-        Mem[0x0635] = 0x2C;
-        byte hole = Mem[0x0680 + x];
-        Mem[0x0615] = Bank5(0x97CB + hole);
-        Mem[0x0625] = (byte)(Bank5(0x97D7 + hole) - 0x20);
-        Mem[0x0655] = 0x30;
+        O[x].Frame = (byte)(O[x].Frame + 1);
+        O[x].MoleState = 0xFF;
+        O[x].MoleTimer = 0x60;
+        O[5].Show();
+        O[5].Frame = 0x2C;
+        byte hole = O[x].Hole;
+        O[5].X = Content.Minigame.HoleX[hole];
+        O[5].Y = (byte)(Content.Minigame.HoleY[hole] - 0x20);
+        O[5].MoleTimer = 0x30;
         AddPoint();
         if (kind is >= 4 and < 9) AddPoint();
         World.StatusRequests = 0x80;
@@ -479,20 +481,20 @@ public sealed partial class GameFlow
     /// <summary>A point: the score goes up and the score row gains half a tile.</summary>
     private void AddPoint()
     {
-        Mem[Score]++;
-        int x = 0;
+        Moles.Score++;
+        int x = 1;
         byte tile = 0x51;
         while (true)
         {
-            byte a = Mem[ScoreRow + x];
+            byte a = Moles.ScoreRow[x];
             if (a == 0)
             {
                 a = 0x50;
                 tile = 0x50;
             }
             if (a == 0x50) break;
-            x++;
+            if (++x > MoleGame.ScoreCells) return;   // (a full row: the original goes on past its end, off the screen)
         }
-        Mem[ScoreRow + x] = tile;
+        Moles.ScoreRow[x] = tile;
     }
 }

@@ -100,11 +100,16 @@ public static class FlowReplay
             new World.ColumnStreamer(ppu, level1.TileColumns, level1.GetTile, level1.GetBlockColor).Reset(logic.Level.CameraX);
         }
         var flow = new GameFlow(logic, TestContent.ClassicFor(rom), ppu);
-        var target = ClassicTarget.Of(logic, flow.Flow);
+        var target = ClassicTarget.Of(flow);
         ClassicState.LoadFlow(first, target);
         // A stretch that starts in play (a saved state) did not see the level's set-up: its screen is the level's own.
         if (logic.Level.IsPlaying) flow.Screen = flow.LevelScreen(logic.Level.Level);
-        if (first.HasFullRam) for (int a = 0; a < 0x800; a++) flow.Mem.LoadPlain(a, first.Ram(a));
+        if (first.HasFullRam)
+        {
+            ClassicState.LoadScenes(first, target);
+            flow.HandOver();   // (a stretch may start inside a scene)
+            cells.AddRange(ClassicState.Scenes);
+        }
 
         // M9: the sound engine, fed with the requests our game logic makes, must keep the same memory as the original's
         // ($0100-$0172). While the original is busy setting a screen up, its memory is copied (the set-up time is a liberty).
@@ -223,7 +228,7 @@ public static class FlowReplay
                 var oam = new byte[256];
                 for (int i = 0; i < 256; i++) oam[i] = before.Ram(0x200 + i);
                 var state = new Sprites.SpriteState { FirstSlot = logic.Level.SpriteOrderHint, SecondSlot = logic.Objects!.World.SecondSpriteSlot, Rotation = before.Ram(0x6D), LevelSetOverride = flow.Flow.SpriteSet };
-                var spriteBuilder = new Sprites.SpriteListBuilder(TestContent.ClassicFor(rom).Bank(0));
+                var spriteBuilder = new Sprites.SpriteListBuilder(TestContent.ClassicFor(rom).SpriteLayouts);
                 // The frame view path, seeded the same way, must give the same list.
                 var view = new View.FrameView();
                 viewBuilder.BuildEntities(view, logic.Player.Objects, state.FirstSlot, state.SecondSlot, state.Rotation, state.LevelSetOverride);
@@ -243,8 +248,7 @@ public static class FlowReplay
                     break;
                 }
             }
-            var diffs = ClassicState.Differences(cells, target, f)
-                .Concat(f.HasFullRam ? flow.Mem.Touched.Where(a => a >= 0x10 && flow.Mem.Plain(a) != f.Ram(a)).Select(a => $"Mem${a:X4} {flow.Mem.Plain(a):X2}/{f.Ram(a):X2}") : [])
+            var diffs = ClassicState.Differences(cells, target, f).Concat(f.HasFullRam ? ClassicState.RunningSceneDifferences(target, f) : [])
                 .ToList();
             if (diffs.Count > 0)
             {

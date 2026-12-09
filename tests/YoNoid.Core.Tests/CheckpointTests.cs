@@ -79,6 +79,20 @@ public class CheckpointTests(ITestOutputHelper output)
         Assert.NotSame(run.Logic, snap.Logic);
     }
 
+    /// <summary>N18 (decision 0014): infinite lives go back to the snapshot every time, and the counter stays.</summary>
+    [SkippableFact]
+    public void Infinite_lives_always_go_back_to_the_snapshot()
+    {
+        var run = WalkedPastAPoint(Rom(), WithCheckpoints with { Lives = LivesRule.Infinite }, out _);
+        int lives = run.Logic.Objects!.World.Lives;
+        for (int i = 1; i <= 5; i++)
+        {
+            LoseLife(run);
+            Assert.Equal(i, run.CheckpointReturns);
+            Assert.Equal(lives, run.Logic.Objects!.World.Lives);
+        }
+    }
+
     [SkippableFact]
     public void A_lost_life_goes_back_to_the_snapshot_with_the_lives_and_score_of_now_and_full_time()
     {

@@ -69,6 +69,16 @@ public class CleanSoundTests(Xunit.Abstractions.ITestOutputHelper output)
 
     private static float[] Side(float[] stereo, int side) => Enumerable.Range(0, stereo.Length / 2).Select(i => stereo[2 * i + side]).ToArray();
 
+    /// <summary>N21: the clean stereo sound as it was before the volumes of music and effects (both at 100% by default).</summary>
+    [Fact]
+    public void Clean_sound_is_unchanged()
+    {
+        var s = Clean(new CleanMixer());
+        var bytes = new byte[s.Length * 4];
+        Buffer.BlockCopy(s, 0, bytes, 0, bytes.Length);
+        Assert.Equal("F1AEB52DFF65D5397A4F47091DA55303", Convert.ToHexString(SHA256.HashData(bytes))[..32]);
+    }
+
     private static (float[] Hardware, float[] Clean) Note(int period, int silence = 0, int samples = 44100)
     {
         var hw = new float[samples];
@@ -244,9 +254,12 @@ public class CleanSoundTests(Xunit.Abstractions.ITestOutputHelper output)
         apu.Write(0x400E, 0x00);   // the busiest case: noise at its shortest period, every voice sounding
         apu.Write(0x400F, 0x18);
         for (int k = 0; k < 30; k++) { apu.RenderVoices(735, trace); mixer.Mix(trace, batch); }
-        // The best of ten rounds: other tests running at the same time slow single rounds down.
+        // The best round of at least ten and at least one second: other tests running at the same time slow single rounds
+        // down, and in a fresh process the optimised code arrives only after a while (N22: a full run right after a build
+        // failed here at the old ten rounds, while the path takes about 1.5 ms).
         double ms = double.MaxValue;
-        for (int round = 0; round < 10; round++)
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        for (int round = 0; round < 10 || (total.Elapsed.TotalSeconds < 1 && round < 1000); round++)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
             const int steps = 30;

@@ -94,6 +94,7 @@ public static class ContentFiles
         }));
         foreach (var screen in content.Screens)
             if (screen != null) pack.Add(ScreenPath(screen.Number), ToJson(screen));
+        SceneFiles.Write(content, pack);
         pack.Counts["kinds"] = content.Kinds.Length;
         pack.Counts["scripts"] = index.Scripts.Count;
         pack.Counts["paths"] = index.Paths.Count;
@@ -106,16 +107,27 @@ public static class ContentFiles
     /// <remarks>
     /// The restart points (<see cref="Checkpoints"/>) are left out: they matter only with the checkpoints rule, and a
     /// save of such a game adds <see cref="CheckpointSignature"/> (so saves made without it load across a new base pack).
+    /// The files of N20 (<see cref="IsSceneFile"/>) count only in a layer: the base pack's always hold the original's data,
+    /// which was raw <c>classic/</c> files before, so saves made before N20 still load.
     /// </remarks>
     public static string Signature(PackStack stack)
     {
         // Every pack counts (additions add up across layers), with each content or level file it holds.
         return string.Join(";", stack.TopDown.SelectMany(p => p.Manifest.Files
-            .Where(f => f.Key != Checkpoints)
+            .Where(f => f.Key != Checkpoints && (p != stack.Base || !IsSceneFile(f.Key)))
             .Where(f => f.Key.StartsWith("content/", StringComparison.Ordinal) || (f.Key.StartsWith("levels/", StringComparison.Ordinal) && !f.Key.EndsWith(".png", StringComparison.Ordinal)))
             .OrderBy(f => f.Key, StringComparer.Ordinal)
             .Select(f => $"{p.Directory}|{f.Key}={f.Value}")));
     }
+
+    /// <summary>The content files N20 made from the raw <c>classic/</c> data: screen jobs, colours, texts, demos, scenes, sound.</summary>
+    public static bool IsSceneFile(string path) => ScenePaths.Any(f => path == f) || path.StartsWith("content/sounds/", StringComparison.Ordinal);
+
+    private static readonly string[] ScenePaths =
+    [
+        "content/screen-jobs.txt", "content/colours.json", "content/messages.txt", "content/demos.txt",
+        "content/scenes.json", "content/contest.json", "content/minigame.json", "content/sound.json",
+    ];
 
     /// <summary>The restart points' file as the stack has it (pack and hash), or "none".</summary>
     public static string CheckpointSignature(PackStack stack) =>
@@ -187,6 +199,8 @@ public static class ContentFiles
             Objects = game.Objects, Common = game.Common, Game = game.Game, Player = game.Player,
             StartObjects = new Dictionary<int, StartObject[]>(game.StartObjects),
             PictureNames = pictureNames,
+            Jobs = SceneFiles.LoadJobs(stack), Colours = SceneFiles.LoadColours(stack), Messages = SceneFiles.LoadMessages(stack), Demos = SceneFiles.LoadDemos(stack), Scenes = SceneFiles.LoadScenes(stack),
+            Contest = SceneFiles.LoadContest(stack), Minigame = SceneFiles.LoadMinigame(stack), Sound = SceneFiles.LoadSound(stack),
             Checkpoints = stack.Has(Checkpoints) ? LoadCheckpoints(stack, Read<CheckpointsFile>(Checkpoints), levelFiles, notes) : [],
         };
     }

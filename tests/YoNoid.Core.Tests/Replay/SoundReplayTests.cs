@@ -20,7 +20,7 @@ public class SoundReplayTests(ITestOutputHelper output)
     {
         string path = Fixtures.Require(file);
         var rom = NesRom.Load(Fixtures.Require(Fixtures.RomPath));
-        var engine = new SoundEngine(TestContent.ClassicFor(rom).Screen);
+        var engine = new SoundEngine(TestContent.For(rom).Sound);
         var expected = new List<(int, int)>();
         int paused = 0, frames = 0, writes = 0;
         bool started = false;

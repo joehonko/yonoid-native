@@ -29,7 +29,7 @@ public abstract class NativePictureTests(ITestOutputHelper output)
         var graphics = BasePack.Graphics(rom);
         var builder = new FrameViewBuilder { BackgroundBase = graphics };
         var view = new FrameView();
-        var spriteBuilder = new SpriteListBuilder(TestContent.ClassicFor(rom).Bank(0));
+        var spriteBuilder = new SpriteListBuilder(TestContent.ClassicFor(rom).SpriteLayouts);
         var topCut = new SpriteOverride[NesPpu.SpriteCount];
         var renderers = Configs.Select(c => new NativeRenderer(graphics) { SpriteLimit = c.Limit, DrawCutSprites = c.Cut }).ToArray();
         var classic = new byte[NesPpu.Width * NesPpu.Height];
@@ -170,24 +170,28 @@ public class NativePictureLevels10To14Tests(ITestOutputHelper output) : NativePi
     public void Native_picture_equals_the_classic_picture(string file, bool fromMapScreen) => Check(file, fromMapScreen);
 }
 
-/// <summary>The base pack converted once per test run into a temp folder and loaded back through the pack loader.</summary>
+/// <summary>
+/// The base pack converted once per test run into a temp folder and loaded back through the pack loader; every caller
+/// gets its own copy, since the caches of <see cref="PackGraphics"/> are not made for test classes running in parallel (N18).
+/// </summary>
 public static class BasePack
 {
-    private static PackGraphics? _graphics;
+    private static string? _directory;
     private static readonly object Lock = new();
 
     public static PackGraphics Graphics(NesRom rom)
     {
         lock (Lock)
         {
-            if (_graphics != null) return _graphics;
+            if (_directory != null) return new PackGraphics(AssetPack.Load(_directory));
             // Runs that were stopped early leave their copy behind; clear those (a folder still in use by another run stays).
             foreach (string old in Directory.GetDirectories(Path.GetTempPath(), "yonoid-native-pack-*"))
                 try { Directory.Delete(old, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             string dir = Path.Combine(Path.GetTempPath(), "yonoid-native-pack-" + Environment.ProcessId);
             BasePackConverter.Run(rom, new NesPalette(), dir);
             AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Directory.Delete(dir, true); } catch (IOException) { } };
-            return _graphics = new PackGraphics(AssetPack.Load(dir));
+            _directory = dir;
+            return new PackGraphics(AssetPack.Load(dir));
         }
     }
 }

@@ -21,7 +21,7 @@ public class ClassicStateTests(ITestOutputHelper output)
         Skip.If(any == null, "Mesen/captures is missing (git-ignored local files)");
         var playerCells = ClassicState.ObjectColumns(0).Concat(ClassicState.Player).Concat(ClassicState.Level).ToList();
         var allCells = playerCells.Concat(ClassicState.World).Concat(ClassicState.Requests).Concat(ClassicState.Palette)
-            .Concat(ClassicState.ScrollBuffers).Concat(ClassicState.Flow).ToList();
+            .Concat(ClassicState.ScrollBuffers).Concat(ClassicState.Flow).Concat(ClassicState.AllScenes).ToList();
         int files = 0, fullFrames = 0, partialFrames = 0;
         foreach (string path in Directory.GetFiles(Path.GetDirectoryName(any!)!, "*.csv").Order())
         {
@@ -31,7 +31,7 @@ public class ClassicStateTests(ITestOutputHelper output)
             {
                 bool full = f.HasFullRam;
                 var target = full
-                    ? new ClassicTarget(new PlayerState(), new LevelState(), new WorldState(), new FlowState())
+                    ? new ClassicTarget(new PlayerState(), new LevelState(), new WorldState(), new FlowState(), scenes: new SceneState())
                     : new ClassicTarget(new PlayerState(), new LevelState());
                 ClassicState.Load(f, target);
                 var diffs = ClassicState.Differences(full ? allCells : playerCells, target, f);
@@ -49,7 +49,7 @@ public class ClassicStateTests(ITestOutputHelper output)
     {
         var all = ClassicState.ObjectColumns(0).Concat(ClassicState.Player).Concat(ClassicState.Level).Concat(ClassicState.Yoyo)
             .Concat(ClassicState.World).Concat(ClassicState.Requests).Concat(ClassicState.Palette).Concat(ClassicState.ScrollBuffers)
-            .Concat(ClassicState.Flow).ToList();
+            .Concat(ClassicState.Flow).Concat(ClassicState.AllScenes).ToList();
         var repeated = all.GroupBy(c => c.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
         Assert.Empty(repeated);
     }

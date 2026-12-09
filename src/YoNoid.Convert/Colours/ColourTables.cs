@@ -30,6 +30,9 @@ public static class ColourTables
         // the picture's height; Noid above it (his hands low beside him: no sneakers, his body counted down to 80%); the yo-yo
         // he throws there has pictures of its own (fx.70-72, red in slot 0).
         new("noid pogo", 4, ["ls02.c4", "ls02.c5", "ls02.d4", "ls02.d5", "fx.0b", "fx.0f", "fx.1b", "fx.1f"], [.. PogoRules(41), .. NoidBody(0, 0.8)], Face(0.2, 0.57), levels: [4]),
+        // N17: in level 7 the circus curtain is the original's suit red (contrast survey); a cooler, brighter suit there.
+        // Level 6 shares level 7's sprite bank, so it gets this suit too.
+        new("noid circus", 7, Walking, [.. NoidBody(0, suit: 0xF82848), .. YoyoRules], Face(0), levels: [7]),
         new("noid", 1, Walking, [.. NoidBody(0), .. YoyoRules], Face(0)),
         new("yo-yo pogo", 4, ["fx.70", "fx.71", "fx.72"],
         [
@@ -269,7 +272,7 @@ public static class ColourTables
         // Level 5 (the mine): slot 2 pale yellow (9), lilac (10), black (11); slot 3 orange (13), red (14), black (15).
         new("water drop", 5, ["ls04.88", "ls04.89"],
         [
-            new(9, "water light", 0xD8F0FF),
+            new(9, "water light", 0xA8D0F0),
             new(10, "water", 0x3C8CE0),
             new(11, "water edge", 0x0C2448, Flat: true),
         ], levels: [5]),
@@ -413,7 +416,7 @@ public static class ColourTables
         new("peppermint", 7, ["ls06.84", "ls06.85"],
         [
             new(9, "candy white", 0xFFFFFF),
-            new(10, "candy red", 0xE02838),
+            new(10, "candy red", 0xE81E64),
             new(11, "candy lines", 0x3A0C10, Flat: true),
         ], levels: [7]),
         // Kind 95, a gorilla with a round shield: dark fur, a tan face and hands, a bronze shield.
@@ -429,7 +432,7 @@ public static class ColourTables
         // Level 8: slot 1 white (5), grey (6), black (7); slot 2 white (9), red (10), black (11); slot 3 white (13), orange (14).
         new("falling bomb", 8, ["ls06.9c"],
         [
-            new(5, "bomb shine", 0xE0E6EE),
+            new(5, "bomb shine", 0xB8BEC8),
             new(6, "bomb grey", 0x6A7280),
             new(7, "bomb", 0x20242C),
         ], levels: [8]),
@@ -443,7 +446,7 @@ public static class ColourTables
         // Kinds 103, 143-145 and 147, spiked mines.
         new("mine", 8, ["ls06.94", "ls06.96"],
         [
-            new(5, "spike shine", 0xE8ECF0),
+            new(5, "spike shine", 0xB8BEC8),
             new(6, "spikes", 0xA0A8B4),
             new(7, "mine", 0x262A32),
         ], levels: [8]),
@@ -472,7 +475,7 @@ public static class ColourTables
         new("drum", 9, ["ls08.8c"],
         [
             new(5, "steel light", 0xE8EEF4),
-            new(6, "steel", 0x8C98A8),
+            new(6, "steel", 0x5E6A7C),
             new(7, "steel lines", 0x1C2028, Flat: true),
         ], levels: [9]),
         // Kind 43, purple bats; 18, olive bats: two kinds of bat, purple-grey and brown.
@@ -722,13 +725,13 @@ public static class ColourTables
         // Kinds 119 and 178-181, soap bubbles (their pop keeps its colours); 145, mines as in level 8; 126, fans.
         new("bubble", 14, ["ls0c.98", "ls0c.99", "ls0c.c8", "ls0c.ca"],
         [
-            new(5, "bubble shine", 0xF4FCFF),
-            new(6, "bubble", 0xA8D8F0),
+            new(5, "bubble shine", 0xC8E4FF),
+            new(6, "bubble", 0x98CCEE),
             new(7, "bubble edge", 0x2A4A6A, Flat: true),
         ], levels: [14]),
         new("mine 14", 14, ["ls0c.94", "ls0c.96"],
         [
-            new(5, "spike shine", 0xE8ECF0),
+            new(5, "spike shine", 0xB8BEC8),
             new(6, "spikes", 0xA0A8B4),
             new(7, "mine", 0x262A32),
         ], levels: [14]),
@@ -750,7 +753,7 @@ public static class ColourTables
         // Kind 121, a spiky-haired goblin with a propeller motor: steel propeller and motor, pale green skin, a brown tunic.
         new("propeller goblin", 14, ["ls0c.a4", "ls0c.a5", "ls0c.a6", "ls0c.a7"],
         [
-            .. Two("propeller", 0xE8ECF0, 0x8C96A4, p => p.SegmentBottom <= 0.05 || (p.SegmentBottom <= 0.35 && p.SegmentLeft >= 0.6)),
+            .. Two("propeller", 0xB8BEC8, 0x8C96A4, p => p.SegmentBottom <= 0.05 || (p.SegmentBottom <= 0.35 && p.SegmentLeft >= 0.6)),
             new(13, "skin", 0xB8E070),
             new(14, "tunic", 0x8A4A28),
             new(15, "lines", 0x10140A, Flat: true),
@@ -815,15 +818,56 @@ public static class ColourTables
         p => p.Value == 1 && p.BlobTop >= top && p.BlobTop < top + 0.5 * (bottom - top) && p.BlobSize >= 6;
 
     /// <summary>
-    /// At the face, counted in pixels from the muzzle's box (its height changes with the pose): the eyes up to 5 pixels
-    /// above it and 3 to each side; the chin up to 6 below, straight under it only (a glove held beside the chin stays a glove).
+    /// At the face, counted in pixels from the muzzle's box: the eyes up to 5 pixels above it and 3 to each side; the chin
+    /// straight under it, down to 10 rows below the muzzle's top (N17: in every pose the head ends there, whether or not
+    /// the chin is part of the muzzle's patch; below it come the gloves).
     /// </summary>
     private static bool AtFace(PixelInfo p) =>
-        p.HasAnchor && p.Y >= p.AnchorTop - 5 && p.Y <= p.AnchorBottom + 6
-        && (p.Y <= p.AnchorBottom ? p.X >= p.AnchorLeft - 3 && p.X <= p.AnchorRight + 3 : p.X >= p.AnchorLeft && p.X <= p.AnchorRight);
+        InHeadBox(p) && (p.Y <= p.AnchorBottom || (p.X >= p.AnchorLeft && p.X <= p.AnchorRight));
 
-    /// <summary>The eye zone: above the muzzle, or in its top rows (the eyes join the muzzle in some poses, not in others).</summary>
+    private static bool InHeadBox(PixelInfo p) =>
+        p.HasAnchor && p.Y >= p.AnchorTop - 5 && p.Y <= p.AnchorTop + 10 && p.X >= p.AnchorLeft - 3 && p.X <= p.AnchorRight + 3;
+
+    /// <summary>
+    /// N17: a white patch that lies wholly in the head (cheek, lip, chin: at most a pixel beside the muzzle, starting above
+    /// its 8th row); any other is a glove, all of it (a hand or a finger held at the mouth).
+    /// </summary>
+    private static bool FacePatch(PixelInfo p) => p.InAnchor || (p.HasAnchor
+        && p.BlobMembers.All(m => InHeadBox(m) && m.X >= m.AnchorLeft - 1 && m.X <= m.AnchorRight + 1)
+        && p.BlobMembers.Min(m => m.Y) < p.AnchorTop + 8);
+
+    /// <summary>The eye zone: above the muzzle, or in its top rows.</summary>
     private static bool EyeZone(PixelInfo p) => AtFace(p) && p.Y <= p.AnchorTop + (p.AnchorBottom - p.AnchorTop) * 0.3;
+
+    /// <summary>White of an eye: above the muzzle, or the eye part of a muzzle patch the eye joins.</summary>
+    private static bool EyeWhite(PixelInfo p) => EyeZone(p) && (p.Y < p.AnchorTop || (p.Y == p.AnchorTop && !p.InAnchor) || JoinedEye(p));
+
+    /// <summary>
+    /// N17: on the pogo stick the eye and the muzzle are one white patch. Its top row is the eye, and so is the part of
+    /// the second row that hangs from it (the snout beside it has the head's outline above). With an eye of its own
+    /// above the muzzle (a patch of 4 or more pixels) the muzzle has no eye white.
+    /// </summary>
+    private static bool JoinedEye(PixelInfo p)
+    {
+        if (!p.InAnchor || p.Y > p.AnchorTop + 1
+            || p.FramePixels.Any(m => m.Value == 1 && !m.InAnchor && m.BlobSize >= 4 && EyeZone(m) && m.Y < m.AnchorTop)) return false;
+        if (p.Y == p.AnchorTop) return true;
+        foreach (int side in (int[])[0, 1])   // along the row, left then right
+            for (PixelInfo? n = p; n is { InAnchor: true }; n = n.Neighbours[side])
+                if (n.Neighbours[2] is { InAnchor: true }) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Noid hurt (fx.0c, 1c facing left, 0d, 1d right): a drawing of its own, eyes wide open and bigger than the snout, so
+    /// the anchor is the eyes. Rules here count rows from their top.
+    /// </summary>
+    private static bool Hurt(PixelInfo p) => p.HasAnchor && p.Picture is "fx.0c" or "fx.0d" or "fx.1c" or "fx.1d";
+
+    /// <summary>Hurt: snout, lip, jaw and chin are the white patches from 4 to 15 rows below the eyes' top, on the side he faces (the raised glove is on the other).</summary>
+    private static bool HurtFace(PixelInfo p) => Hurt(p) && p.Value == 1 && !p.InAnchor
+        && p.BlobMembers.Min(m => m.Y) is var first && first >= p.AnchorTop + 4 && first <= p.AnchorTop + 14
+        && p.BlobMembers.All(m => m.Y <= m.AnchorTop + 15 && (p.Picture.EndsWith('c') ? m.X <= m.AnchorRight : m.X >= m.AnchorLeft));
 
     /// <summary>A black pixel with white on at least two sides: a pupil in the eye zone, the mouth below it.</summary>
     private static bool Feature(PixelInfo? n) => n is { Value: 3 } && n.Neighbours.Count(m => m?.Value == 1) >= 2;
@@ -832,27 +876,29 @@ public static class ColourTables
     /// Noid's suit, face, gloves, sneakers and lines (slot 0; approved 2026-10-18 after a second try: a brighter suit,
     /// dark-red lines inside it, skin face, grey-blue sneakers; face made consistent over all frames 2026-10-18).
     /// <paramref name="top"/> is where his head starts in the drawn area (0 on foot; below the rotor on the propeller),
-    /// <paramref name="bottom"/> where his feet end (1, or above the pogo stick in level 4).
+    /// <paramref name="bottom"/> where his feet end (1, or above the pogo stick in level 4); <paramref name="suit"/> the
+    /// suit's red (N17: a cooler, brighter red where the level behind him is the same red).
     /// </summary>
-    private static ColourRule[] NoidBody(double top, double bottom = 1)
+    private static ColourRule[] NoidBody(double top, double bottom = 1, int suit = 0xE4282C)
     {
         double R(double row) => top + row * (bottom - top);
         return
         [
             // Red (2): the suit, a brighter cartoon red.
-            new(2, "suit", 0xE4282C),
-            // White (1): eyes all white above the muzzle (where the eyes join it, the white beside a pupil); teeth
-            // between two black mouth pixels; the rest of the face (muzzle, cheeks, chin) skin; below the head, white
-            // gloves; at the bottom, grey-blue sneakers (user's edited picture, 2026-10-18).
-            new(1, "eye whites", 0xFFFFFF, p => EyeZone(p) && (p.Y < p.AnchorTop || p.Touches(n => Feature(n) && EyeZone(n))), Flat: true),
-            new(1, "teeth", 0xFFFDF2, p => AtFace(p) && !EyeZone(p) && p.Neighbours[2]?.Value == 3 && p.Neighbours[3]?.Value == 3, Flat: true),
-            new(1, "face", 0xF8C4A0, p => p.InAnchor || AtFace(p)),
+            new(2, "suit", suit),
+            // White (1): eyes white; the rest of the face (muzzle, cheeks, lips, chin) skin, with no teeth (user, 2026-12-06: white
+            // pixels in the mouth looked wrong); below the head, white gloves; at the bottom, grey-blue sneakers (user's
+            // edited picture, 2026-10-18). Each white patch is one part, except where an eye joins the muzzle (JoinedEye).
+            new(1, "face", 0xF8C4A0, HurtFace),
+            new(1, "eye whites", 0xFFFFFF, p => Hurt(p) && (p.InAnchor || (p.Y <= p.AnchorBottom && InHeadBox(p))), Flat: true),
+            new(1, "eye whites", 0xFFFFFF, p => !Hurt(p) && (EyeWhite(p) || (!p.InAnchor && p.BlobAny(EyeWhite))), Flat: true),
+            new(1, "face", 0xF8C4A0, p => !Hurt(p) && FacePatch(p)),
             new(1, "sneakers", 0xB4C4DC, p => p.Row > R(0.86)),
             new(1, "gloves", 0xFFFFFF),
             // Black (3): pupils (upper face) and the mouth (lower face) inside the drawing; lines inside the suit (not on
             // the edge) dark red; the outer outline a very dark red-brown.
-            new(3, "pupils", 0x101018, p => Feature(p) && EyeZone(p), Flat: true),
-            new(3, "mouth", 0x701426, p => AtFace(p) && !EyeZone(p) && !p.TouchesEmpty && p.Touches(n => n.Value == 1), Flat: true),
+            new(3, "pupils", 0x101018, p => Feature(p) && (Hurt(p) ? InHeadBox(p) && p.Y <= p.AnchorTop + 2 : EyeZone(p)), Flat: true),
+            new(3, "mouth", 0x701426, p => Hurt(p) ? !p.TouchesEmpty && p.Touches(HurtFace) : AtFace(p) && !EyeZone(p) && !p.TouchesEmpty && p.Touches(n => n.Value == 1), Flat: true),
             new(3, "suit lines", 0x7C1018, p => !p.TouchesEmpty && p.Row < R(0.86) && p.Row >= top, Flat: true),
             new(3, "outline", 0x22070A, Flat: true),
         ];

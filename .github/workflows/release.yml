@@ -17,9 +17,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -36,7 +36,7 @@ jobs:
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.md, tools/release/PLAY.txt out/YoNoid-Native/
           Compress-Archive -Path out/YoNoid-Native -DestinationPath YoNoid-Native-win-x64.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: YoNoid-Native-win-x64
           path: YoNoid-Native-win-x64.zip
@@ -44,9 +44,9 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -59,7 +59,7 @@ jobs:
           sh tools/release/linux/make-appimage.sh out/linux-x64 out/appimage
           mv out/appimage/YoNoid-Native-x86_64.AppImage .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: YoNoid-Native-x86_64.AppImage
           path: YoNoid-Native-x86_64.AppImage
@@ -69,11 +69,16 @@ jobs:
     needs: [windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: docs/release-notes.md
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v8
         with:
           name: YoNoid-Native-win-x64
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: YoNoid-Native-x86_64.AppImage
 
@@ -82,4 +87,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="Windows 64-bit zip and Linux 64-bit AppImage (also for the Steam Deck); no .NET install needed. Neither contains game data: on first run the game builds it once from your own Yo! Noid (USA) NES ROM. See PLAY.txt in the zip or inside the AppImage, and the README."
-          gh release create "$GITHUB_REF_NAME" YoNoid-Native-win-x64.zip YoNoid-Native-x86_64.AppImage --repo "$GITHUB_REPOSITORY" --title "Yo! Noid Native $GITHUB_REF_NAME" --notes "$notes"
+          # The tag's section of docs/release-notes.md ("## vX.Y" up to the next "## "), if there is one, goes under that text.
+          news=$(awk -v tag="## $GITHUB_REF_NAME" '{sub(/\r$/, "")} $0 == tag {on=1; next} /^## / {on=0} on' docs/release-notes.md)
+          printf '%s\n' "$notes" > notes.md
+          if [ -n "$news" ]; then printf '%s\n' "$news" >> notes.md; fi
+          gh release create "$GITHUB_REF_NAME" YoNoid-Native-win-x64.zip YoNoid-Native-x86_64.AppImage --repo "$GITHUB_REPOSITORY" --title "Yo! Noid Native $GITHUB_REF_NAME" --notes-file notes.md

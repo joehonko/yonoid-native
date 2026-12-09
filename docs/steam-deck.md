@@ -3,8 +3,8 @@
 The Linux build (`YoNoid-Native-x86_64.AppImage`, under **Releases** on the repository page) runs on the Steam Deck as it
 is. It contains no game data: on first run it builds the data from your own *Yo! Noid* (USA) NES ROM, as on Windows.
 
-**Status:** written from what is known (the AppImage tried on Linux; see `docs/milestones/n15.md` for what was checked).
-Not yet tried on a real Deck; corrections welcome.
+**Status:** written from what is known: the AppImage was played on a PC running Ubuntu (first run, keyboard, an
+Xbox-style pad, sound; `docs/milestones/n22.md`). Not yet tried on a real Deck; corrections welcome.
 
 ## Install (once, in Desktop Mode)
 1. Hold the power button and choose **Switch to Desktop**.

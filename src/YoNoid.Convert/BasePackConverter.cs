@@ -10,7 +10,7 @@ public static class BasePackConverter
     /// Names this converter in the manifest. Raise the number when the pack's content changes in a way the game depends on:
     /// the game refuses a pack made by another number (<see cref="PackSetup.OutdatedMessage"/>; N15).
     /// </summary>
-    public const string Generator = "YoNoid.Convert 0.2";
+    public const string Generator = "YoNoid.Convert 0.3";
 
     public static Manifest Run(NesRom rom, NesPalette systemPalette, string outputDirectory)
     {

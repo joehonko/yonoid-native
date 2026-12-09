@@ -43,8 +43,8 @@ public class MenuTests
     {
         var (host, menu) = Open();
         EnterPage(menu, "GAMEPLAY");
-        Assert.Equal(["WIDE GAMEPLAY", "TIMER", "CHECKPOINTS", "START AT LEVEL", "APPLY: NEW GAME", "BACK"], menu.Rows.Select(r => r.Label));
-        Assert.False(menu.Rows[4].Enabled);   // nothing to apply yet
+        Assert.Equal(["WIDE GAMEPLAY", "TIMER", "LIVES", "CHECKPOINTS", "START AT LEVEL", "APPLY: NEW GAME", "BACK"], menu.Rows.Select(r => r.Label));
+        Assert.False(menu.Rows[5].Enabled);   // nothing to apply yet
         Choose(menu, "TIMER");
         Assert.Equal("ORIGINAL", menu.Rows[menu.Selected].Value);
         menu.Press(MenuKey.Right);
@@ -56,7 +56,7 @@ public class MenuTests
         menu.Press(MenuKey.Left);
         Assert.Equal("OFF *", menu.Rows[menu.Selected].Value);
         Assert.Equal(TimerRule.Original, host.Options.Timer);   // waiting, not changed
-        Assert.True(menu.Rows[4].Enabled);
+        Assert.True(menu.Rows[5].Enabled);
         Assert.Contains("WAITS FOR APPLY", menu.Help);
 
         // Leaving the page puts the waiting values back.
@@ -75,10 +75,17 @@ public class MenuTests
         Choose(menu, "CHECKPOINTS");
         menu.Press(MenuKey.Right);
         Assert.Equal("ON *", menu.Rows[menu.Selected].Value);
+        Choose(menu, "LIVES");
+        Assert.Equal("ORIGINAL", menu.Rows[menu.Selected].Value);
+        menu.Press(MenuKey.Right);
+        Assert.Equal("5 *", menu.Rows[menu.Selected].Value);
+        menu.Press(MenuKey.Left);
+        menu.Press(MenuKey.Left);
+        Assert.Equal("INFINITE *", menu.Rows[menu.Selected].Value);
         Choose(menu, "APPLY: NEW GAME");
         menu.Press(MenuKey.Confirm);
         Assert.Equal((true, TimerRule.Slow, true), (host.Options.WideGameplay, host.Options.Timer, host.Options.Checkpoints));
-        Assert.Equal(new GameRules(true, Checkpoints: true, Timer: TimerRule.Slow), host.Options.Rules);
+        Assert.Equal(new GameRules(true, Checkpoints: true, Timer: TimerRule.Slow, Lives: LivesRule.Infinite), host.Options.Rules);
         Assert.Equal([MenuSetting.Rules], host.Changed);
         Assert.Equal(1, host.NewGames);
         Assert.False(menu.IsOpen);
@@ -86,7 +93,7 @@ public class MenuTests
         // Reopened, the page shows the applied values without marks; Esc with waiting values changes nothing either.
         menu.Open();
         EnterPage(menu, "GAMEPLAY");
-        Assert.Equal(["ON", "SLOW", "ON"], menu.Rows.Take(3).Select(r => r.Value));
+        Assert.Equal(["ON", "SLOW", "INFINITE", "ON"], menu.Rows.Take(4).Select(r => r.Value));
         menu.Press(MenuKey.Right);
         menu.Close();
         menu.Open();
@@ -109,7 +116,7 @@ public class MenuTests
         Assert.Equal("1", menu.Rows[menu.Selected].Value);
         menu.Press(MenuKey.Right);
         Assert.Equal("1", menu.Rows[menu.Selected].Value);   // only level 1 reached: nothing else to offer
-        Assert.False(menu.Rows[4].Enabled);
+        Assert.False(menu.Rows[5].Enabled);
 
         host.FurthestLevel = 5;
         menu.Press(MenuKey.Right);
@@ -117,7 +124,7 @@ public class MenuTests
         menu.Press(MenuKey.Left);
         menu.Press(MenuKey.Left);
         Assert.Equal("5 OF 5 *", menu.Rows[menu.Selected].Value);   // round to the furthest
-        Assert.True(menu.Rows[4].Enabled);
+        Assert.True(menu.Rows[5].Enabled);
         Assert.Contains("WAITS FOR APPLY", menu.Help);
 
         // Leaving the page forgets it.
@@ -354,7 +361,7 @@ public class MenuTests
         menu.Press(MenuKey.Down);
 
         // With rules on, the reset turns them off with a new game and closes the menu.
-        (o.Checkpoints, o.Timer) = (true, Core.Game.TimerRule.Slow);
+        (o.Checkpoints, o.Timer, o.Lives) = (true, Core.Game.TimerRule.Slow, LivesRule.Nine);
         menu.Press(MenuKey.Confirm);
         Assert.Contains("NEW GAME", menu.Message);
         host.Changed.Clear();
@@ -502,6 +509,47 @@ public class MenuTests
         menu.Press(MenuKey.Confirm);
         Assert.True(host.Muted);
         Assert.False(menu.Rows[1].Enabled);
+    }
+
+    /// <summary>N21 (decision 0015): music and effects have their own volume, 0-100% in tens; RESET TO CLASSIC puts them back, MODERN leaves them.</summary>
+    [Fact]
+    public void Sound_page_sets_music_and_effects_volume()
+    {
+        var (host, menu) = Open();
+        var o = host.Options;
+        EnterPage(menu, "SOUND");
+        Assert.Equal(["VOLUME", "SOUND", "MUSIC", "EFFECTS", "SYNTH", "BACK"], menu.Rows.Select(r => r.Label));
+        Choose(menu, "MUSIC");
+        menu.Press(MenuKey.Right);
+        Assert.Equal((100, "100%"), (o.MusicVolume, menu.Rows[menu.Selected].Value));
+        for (int i = 0; i < 12; i++) menu.Press(MenuKey.Left);
+        Assert.Equal((0, "0%"), (o.MusicVolume, menu.Rows[menu.Selected].Value));
+        menu.Press(MenuKey.Right);
+        Choose(menu, "EFFECTS");
+        menu.Press(MenuKey.Left);
+        Assert.Equal((10, 90), (o.MusicVolume, o.EffectsVolume));
+        Assert.Contains(MenuSetting.SoundVolumes, host.Changed);
+        Assert.False(o.IsClassic);
+        o.SetModern();
+        Assert.Equal((10, 90), (o.MusicVolume, o.EffectsVolume));
+        o.ResetClassic();
+        Assert.Equal((100, 100, true), (o.MusicVolume, o.EffectsVolume, o.IsClassic));
+        host.HasSound = false;
+        menu.Press(MenuKey.Left);
+        Assert.Equal(100, o.EffectsVolume);
+    }
+
+    [Fact]
+    public void Options_file_keeps_the_volumes_and_the_rest()
+    {
+        var o = new GameOptions { MusicVolume = 30, EffectsVolume = 0, Sound = SoundStyle.Clean, Widescreen = true, PictureScale = 4, Rewind = false };
+        var back = new GameOptions();
+        back.Read(o.Lines());
+        Assert.Equal(o.Lines(), back.Lines());
+        Assert.Equal((30, 0, SoundStyle.Clean, true, 4, false), (back.MusicVolume, back.EffectsVolume, back.Sound, back.Widescreen, back.PictureScale, back.Rewind));
+        back = new GameOptions();
+        back.Read(["musicvolume=250", "effectsvolume=loud"]);   // nonsense: the default
+        Assert.Equal((100, 100), (back.MusicVolume, back.EffectsVolume));
     }
 
     [Fact]

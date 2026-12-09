@@ -30,7 +30,24 @@ public static class ColourLayer
             string target = Path.Combine(directory, look);
             PrepareOutput(target);
             var layer = new PackBuilder(Generator, null) { IsLayer = true, Name = $"sprite colours ({look})" };
-            var done = new Dictionary<string, PngImage>(StringComparer.Ordinal);
+            // One coloured image per base image and table (N17: a base image shared by several banks can be coloured by a
+            // level's own table in one bank and the general one in another). The first table keeps the base file name;
+            // another table's image gets the table's name added.
+            var done = new Dictionary<string, string>(StringComparer.Ordinal);       // "file|table" -> layer file
+            var fileOwner = new Dictionary<string, string>(StringComparer.Ordinal);  // base file -> first table
+            string Coloured(FrameEntry entry, ColourTable table, FrameKey frame)
+            {
+                string id = entry.File + "|" + table.Name;
+                if (done.TryGetValue(id, out var name)) return name;
+                name = fileOwner.TryAdd(entry.File, table.Name) || fileOwner[entry.File] == table.Name
+                    ? entry.File
+                    : Path.ChangeExtension(entry.File, null) + "-" + table.Name.Replace(' ', '-') + Path.GetExtension(entry.File);
+                var source = basePack.LoadImage(entry.File);
+                var argb = table.Colour(source.Width, source.Height, source.Indices!, look == "shaded", out int missing, frame.LayoutId);
+                if (look == Looks[0]) uncovered[table.Name] += missing;
+                layer.AddImage(name, PngImage.CreateArgb(source.Width, source.Height, argb));
+                return done[id] = name;
+            }
             foreach (var group in basePack.Frames.Frames
                 .Select(f => (Key: f.Key, Entry: f.Value, Ok: FrameKey.TryParse(f.Key, out var k), Frame: k))
                 .Where(f => f.Ok)
@@ -39,23 +56,12 @@ public static class ColourLayer
                 .GroupBy(f => f.Frame.LayoutId))
             {
                 foreach (var (key, entry, frame, table) in group)
-                {
-                    if (!done.ContainsKey(entry.File))
-                    {
-                        var source = basePack.LoadImage(entry.File);
-                        var argb = table!.Colour(source.Width, source.Height, source.Indices!, look == "shaded", out int missing, frame.LayoutId);
-                        if (look == Looks[0]) uncovered[table.Name] += missing;
-                        var image = PngImage.CreateArgb(source.Width, source.Height, argb);
-                        layer.AddImage(entry.File, image);
-                        done[entry.File] = image;
-                    }
-                    layer.Frames.Frames[key] = Copy(entry);
-                }
+                    layer.Frames.Frames[key] = Copy(entry, Coloured(entry, table!, frame));
                 // Bank pairs the base pack does not hold (new places in edited levels): the picture's most common image
                 // (of the first table that colours it, when it is several characters).
                 var first = tables.First(t => group.Any(f => f.Table == t));
-                var common = group.Where(f => f.Table == first).GroupBy(f => f.Entry.File, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).First().First().Entry;
-                layer.Frames.Frames[group.Key] = Copy(common);
+                var common = group.Where(f => f.Table == first).GroupBy(f => f.Entry.File, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).First().First();
+                layer.Frames.Frames[group.Key] = Copy(common.Entry, Coloured(common.Entry, first, common.Frame));
                 if (look == Looks[0])
                 {
                     pictures++;
@@ -70,7 +76,7 @@ public static class ColourLayer
         return new Report(pictures, keys, images, uncovered);
     }
 
-    private static FrameEntry Copy(FrameEntry e) => new() { File = e.File, Width = e.Width, Height = e.Height, OriginX = e.OriginX, OriginY = e.OriginY };
+    private static FrameEntry Copy(FrameEntry e, string file) => new() { File = file, Width = e.Width, Height = e.Height, OriginX = e.OriginX, OriginY = e.OriginY };
 
     /// <summary>Only an earlier colour layer (or nothing) may be there; anything else is refused rather than deleted.</summary>
     private static void PrepareOutput(string directory)
@@ -119,7 +125,7 @@ public static class ColourLayer
                 // That level's banks when the table colours them, else the first banks it does (the contest's own).
                 string key = covered.Contains(id + banks) ? id + banks : covered.First(k => k.StartsWith(id + "@", StringComparison.Ordinal));
                 var natural = looks[0].Frames.Frames[key];
-                var source = basePack.LoadImage(natural.File);
+                var source = basePack.LoadImage(basePack.Frames.Frames[key].File);
                 var original = PngImage.CreateArgb(source.Width, source.Height,
                     source.Indices!.Select(v => v == 0 ? 0 : unchecked((int)0xFF000000) | basePack.Palettes.Rgb(screen[16 + v])).ToArray());
                 cells.Add((original, looks[0].LoadImage(natural.File), looks[1].LoadImage(looks[1].Frames.Frames[key].File)));

@@ -34,6 +34,11 @@ public sealed class PixelInfo
     public int BlobSize;
     /// <summary>The blob borders a transparent pixel (or the image edge).</summary>
     public bool BlobTouchesEmpty;
+    /// <summary>All pixels of this pixel's blob (N17), for rules about the whole blob.</summary>
+    public IReadOnlyList<PixelInfo> BlobMembers = [];
+    public bool BlobAny(Func<PixelInfo, bool> test) => BlobMembers.Any(test);
+    /// <summary>All pixels of the frame (N17), for rules about the whole picture.</summary>
+    public IReadOnlyList<PixelInfo> FramePixels = [];
     /// <summary>Part of a horizontal run of 6 or more pixels of this shade.</summary>
     public bool InLongRun;
     /// <summary>Within 2 rows of a row that has such a run.</summary>
@@ -89,6 +94,10 @@ public sealed class ColourTable(string name, int level, string[] pictures, Colou
     public int? PreviewScreen => previewScreen;
     public IReadOnlyList<string> Pictures => pictures;
     public IReadOnlyList<ColourRule> Rules => rules;
+
+    /// <summary>The same table with each rule passed through <paramref name="change"/> (sample sheets try other colours, N17).</summary>
+    public ColourTable WithRules(Func<ColourRule, ColourRule> change) =>
+        new(name, level, pictures, [.. rules.Select(change)], anchor, levels, anchorBySegment, spriteBanks, previewScreen);
 
     /// <summary>The levels whose sprite banks this table is limited to; null = every bank. Scenes outside the levels (the
     /// pizza contest) name their sprite banks instead (<c>spriteBanks</c>).</summary>
@@ -338,6 +347,14 @@ public sealed class ColourTable(string name, int level, string[] pictures, Colou
             p.Neighbours = [At(x - 1, y), At(x + 1, y), At(x, y - 1), At(x, y + 1)];
             p.TouchesEmpty = p.Neighbours.Any(n => n == null);
         }
+        // Each blob's members (N17: rules about a whole blob, e.g. one white patch is all face or all eye).
+        foreach (var g in info.OfType<PixelInfo>().GroupBy(p => p.Blob))
+        {
+            var members = g.ToList();
+            foreach (var m in members) m.BlobMembers = members;
+        }
+        var all = info.OfType<PixelInfo>().ToList();
+        foreach (var p in all) p.FramePixels = all;
         // Segments: areas between the outlines (any shade but value 3, 4-connected).
         static bool Inside(PixelInfo? p) => p != null && (p.Value & 3) != 3;
         int segments = 0;

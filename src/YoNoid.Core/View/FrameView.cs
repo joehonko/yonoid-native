@@ -10,6 +10,10 @@ public struct CameraView
     /// <summary>The status bar split ($7A, valid while <see cref="SplitOn"/>).</summary>
     public byte SplitLine;
     public bool SplitOn;
+    /// <summary>The last page the camera reaches in this part of the level ($0090), and which horizontal part it is (1 = after level 6's or 9's climb).</summary>
+    public byte PageLimit, AreaPart;
+    /// <summary>The screen scrolls by itself (level 7, world flag bit 6).</summary>
+    public bool SelfScrolling;
     public int CameraX => Page * 256 + FineX;
 }
 
@@ -109,6 +113,21 @@ public sealed class FrameView
     public EntityView[] Waiting { get; } = new EntityView[MaxEntities];
     public int WaitingCount;
     public ReadOnlySpan<EntityView> WaitingSpan => Waiting.AsSpan(0, WaitingCount);
+
+    /// <summary>
+    /// Objects above the screen, which the original never draws: Noid and level 1's objects pushed off the top (flags
+    /// <c>$81</c>), and objects waiting above (<c>$31</c>). Their true Y is the byte - 256. Only a picture with space above
+    /// the level (decision 0014) shows them. In slot order.
+    /// </summary>
+    public EntityView[] Above { get; } = new EntityView[MaxEntities];
+    public int AboveCount;
+    public ReadOnlySpan<EntityView> AboveSpan => Above.AsSpan(0, AboveCount);
+
+    /// <summary>
+    /// Objects the game has not created yet, right of the screen (N23, decision 0016): only a wide picture draws them,
+    /// standing still at their starting place. Filled when the view is built with a background margin.
+    /// </summary>
+    public List<Objects.ObjectAhead> Ahead { get; } = [];
 
     /// <summary>The contact boxes of this step (player, yo-yo, objects); none when the logic skipped its contact checks.</summary>
     public HitBoxView[] HitBoxes { get; } = new HitBoxView[18];

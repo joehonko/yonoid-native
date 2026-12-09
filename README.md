@@ -19,10 +19,10 @@ Capcom's (see Legal).
 | Faithfulness | Every captured play session replays frame for frame against the original (RAM state through a typed adapter, video memory, sprite list, sound) |
 | Native renderer | Draws from the game's frame view and the asset packs; pixel-exact with the original at 256x240, free beyond that |
 | Asset packs | Converter writes a base pack from your ROM; layers on top replace or add art, frames, levels and enemies |
-| Tests | About 600 (RomTools, Assets, Core); `dotnet test -c Release`. Without the ROM and the recorded sessions most of them skip, none fail |
+| Tests | About 740 (RomTools, Assets, Core); `dotnet test -c Release`. Without the ROM and the recorded sessions most of them skip, none fail |
 | Comfort options | An easier timer, level select, Modern and Classic presets; checkpoints in beta (N13, N16) |
 
-Milestones N0-N16 are done; the full history and every decision is in `docs/roadmap.md` and `docs/decisions/`.
+Milestones N0-N23 are done (N12 and N14 were dropped); what each release adds is in `docs/release-notes.md`; the full history and every decision is in `docs/roadmap.md` and `docs/decisions/`.
 
 **Left out on purpose:** code the original has but never runs in practice (an unused stun state, an unused game mode,
 an item no level places, and a demo ending through the fade transition that no demo can reach). Each is documented in
@@ -33,12 +33,12 @@ an item no level places, and a demo ending through the fade transition that no d
 All options are off (or set to the original's behaviour) by default. Those that change the gameplay are marked, are
 fixed per run and are recorded in save files. The options menu (Esc, or Y on a pad) has two shortcuts at the top:
 **MODERN** turns on the proven extras (widescreen picture, no flicker, clean stereo sound) and nothing marked beta;
-**RESET TO CLASSIC** puts the picture, sound and gameplay back to the original's (your controls, volume and window stay).
+**RESET TO CLASSIC** puts the picture, sound and gameplay back to the original's (your controls, overall volume and window stay).
 
 - **Picture:** any scale (1-8x), fill-window scaling, TV-shaped pixels (8:7), widescreen picture up to 64 px of level
-  on each side, sprite flicker removal, whole-frame sprites, hit-box overlay (F9)
-- **Sound:** the original console sound, or *Clean*: the same voices band-limited, with fuller bass, in stereo
-- **Gameplay (changes the original):** *Timer* slow or off; level select for the levels you have reached
+  on each side (it also fills the starts and ends of levels and shows enemies still to come where they will appear), *Space above* (32 px more picture over the level, to see Noid when he is up there), sprite flicker removal, whole-frame sprites, hit-box overlay (F9)
+- **Sound:** separate music and effects volumes; the original console sound, or *Clean*: the same voices band-limited, with fuller bass, in stereo; the songs as MIDI files (`--export-midi`, from the source code)
+- **Gameplay (changes the original):** *Timer* slow or off; *Lives* 3, 5, 9 or infinite; level select for the levels you have reached
 - **Play:** save states (3 slots, kept on disk), rewind (hold Backspace, last 10 seconds), Xbox-style gamepad,
   rebindable keys and buttons, options menu (Esc), display-locked pacing on 60/120 Hz screens
 - **Content:** levels edit in [Tiled](https://www.mapeditor.org/) (blocks and enemy placement); layer packs can add
@@ -47,7 +47,7 @@ fixed per run and are recorded in save files. The options menu (Esc, or Y on a p
 ### Beta features
 Playable, but still being checked and tuned; they are marked BETA in the menu and may change.
 - **Sprite colours** *Natural* and *Shaded*: hand-made colour tables for every character of all 14 levels. A few
-  spots still need work (some white pixels on Noid's chin; some enemies whose colours clash with a background).
+  enemies may still clash with a background.
 - **Wide gameplay** (changes the original): enemies appear and act in the widescreen side areas. It still needs a full
   play-through of every level.
 - **Checkpoints** (changes the original): a lost life restarts at the last restart point passed, instead of the
@@ -159,6 +159,7 @@ YoNoid.Core (game logic, deterministic, no graphics) ──> frame view ──> 
 - `docs/content-workflow.md`: edit levels and enemy placement in Tiled, add new content
 - `docs/pack-format.md`: the pack format
 - `docs/steam-deck.md`: installing and playing on the Steam Deck
+- `docs/release-notes.md`: what each release adds
 - `docs/rom-notes.md`: what is known about the original, each fact marked Verified or Hypothesis
 
 ## What is not in this repository
@@ -173,8 +174,8 @@ The `.gitignore` and the pre-commit hook enforce this.
 ## Known limits
 
 - Built and played on Windows. The Linux AppImage (also meant for the Steam Deck, guide in `docs/steam-deck.md`) was
-  tried in WSL (first run and play); a pad on Linux and a real Steam Deck were not tried yet.
-- Checked with a keyboard and an Xbox-style pad on Windows; other pads were not tried.
+  played on a PC running Ubuntu from a USB stick (first run, keyboard, pad, sound); a real Steam Deck was not tried yet.
+- Checked with a keyboard and an Xbox-style pad on Windows and Linux; other pads were not tried.
 - Only the USA version of the game is supported.
 
 ## Credits

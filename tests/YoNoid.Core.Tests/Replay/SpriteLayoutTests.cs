@@ -24,7 +24,7 @@ public class SpriteLayoutTests(ITestOutputHelper output)
     {
         var bank0 = Bank0();
         var layouts = new SpriteLayouts(bank0);
-        var builder = new SpriteListBuilder(TestContent.ClassicFor(NesRom.Load(Fixtures.Require(Fixtures.RomPath))).Bank(0));
+        var builder = new SpriteListBuilder(TestContent.ClassicFor(NesRom.Load(Fixtures.Require(Fixtures.RomPath))).SpriteLayouts);
         var used = CapturedPictures.All(bank0);
         Assert.True(used.Count > 300, $"only {used.Count} layouts found in the captures");
 

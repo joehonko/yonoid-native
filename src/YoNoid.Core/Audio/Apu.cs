@@ -387,6 +387,31 @@ public sealed class Apu
         }
     }
 
+    /// <summary>
+    /// N21: as <see cref="Render(Span{float})"/>, with each voice's level scaled by its gain (<see cref="VoiceVolumes"/>)
+    /// before the console's mix. The mix is the formula the tables are made from, so levels between the steps work.
+    /// </summary>
+    public void Render(Span<float> samples, ReadOnlySpan<float> gains)
+    {
+        float g1 = gains[0], g2 = gains[1], triangle = 3 * gains[2], noise = 2 * gains[3], dmc = gains[4];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            _cycleFraction += _cyclesPerSample;
+            int cycles = (int)_cycleFraction;
+            _cycleFraction -= cycles;
+            double sum = 0;
+            for (int c = 0; c < cycles; c++)
+            {
+                TickCpuCycle();
+                double pulse = g1 * _pulse1.Output + g2 * _pulse2.Output;
+                double rest = triangle * TriangleLevel + noise * NoiseLevel + dmc * _dmcLevel;
+                // 95.52 / (8128 / n + 100) and 163.67 / (24329 / n + 100), written so that 0 needs no special case
+                sum += 95.52 * pulse / (8128.0 + 100 * pulse) + 163.67 * rest / (24329.0 + 100 * rest);
+            }
+            samples[i] = Filter(sum / cycles) * Volume;
+        }
+    }
+
     private float Filter(double input)
     {
         double hp1 = _hp1Alpha * (_hp1 + input - _prevIn);

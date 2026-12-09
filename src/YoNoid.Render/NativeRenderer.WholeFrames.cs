@@ -1,5 +1,6 @@
 using YoNoid.Assets.Pack;
 using YoNoid.Assets.Png;
+using YoNoid.Core.Player;
 using YoNoid.Core.View;
 
 namespace YoNoid.Render;
@@ -46,6 +47,12 @@ public sealed partial class NativeRenderer
     /// <summary>An object's true Y: flag $10 means one screen further down, $20 one further up (the rules of <see cref="ClassicSpriteList.PlaceY"/>).</summary>
     public static int TrueY(byte y, byte flags) => y + ((flags & 0x10) != 0 ? 256 : (flags & 0x20) != 0 ? -256 : 0);
 
+    /// <summary>Wide pictures also draw the objects the game has not created yet (<see cref="FrameView.Ahead"/>); the game turns it on.</summary>
+    public bool DrawAhead { get; set; }
+
+    /// <summary>Where game column 0 lies in the picture for the sprites being drawn: the margin less the shift.</summary>
+    private int _spriteLeft;
+
     private void DrawWholeFrames(FrameView view, Span<byte> indices)
     {
         var bg = view.Background;
@@ -54,15 +61,41 @@ public sealed partial class NativeRenderer
         Array.Clear(_spritePixel);
         ComputeTints(view);
 
-        // The status bar's marker sprite is the lowest hardware entry, so it goes first (on top).
+        // The status bar's marker sprite is the lowest hardware entry, so it goes first (on top); it stays with the bar.
+        _spriteLeft = _margin;
         var order = view.Order;
         byte a = order.MarkerAttribute;
         DrawPiece(bg, order.MarkerX, order.MarkerY + 1, order.MarkerTile, a & 3, (a & 0x40) != 0, (a & 0x80) != 0, (a & 0x20) != 0);
-        foreach (var e in view.EntitySpan) DrawEntity(view, e, TrueX(e.X, e.Flags), TrueY(e.Y, e.Flags));
+        _spriteLeft = _margin - DrawnShift(view);
+        foreach (var e in view.EntitySpan)
+            if (!HiddenAtLevelStart(view, e)) DrawEntity(view, e, TrueX(e.X, e.Flags), TrueY(e.Y, e.Flags));
         // Widescreen: the objects the logic keeps beside the screen (the original never draws them), behind the others.
         if (_margin > 0)
             foreach (var e in view.WaitingSpan) DrawEntity(view, e, OffScreen.TrueX(e.X, e.Flags), OffScreen.TrueY(e.Y, e.Flags));
+        // Objects the game has not created yet, standing at their starting place (N23, decision 0016).
+        if (_margin > 0 && DrawAhead)
+            foreach (var o in view.Ahead)
+                if (o.Picture is < 0x7C or > 0x7F)
+                    DrawEntity(view, new EntityView { Id = -1, Slot = 15, Role = EntityRole.Enemy, Kind = o.Kind, Picture = o.Picture, Y = o.Y }, o.X, o.Y);
+        // Space above (decision 0014): the objects above the screen, behind the others.
+        if (_top > 0 && view.Background.BandCount > 0 && bg.Bands[0].Layer == LayerKind.Level)
+            foreach (var e in view.AboveSpan) DrawEntity(view, e, e.X, e.Y - 256);
         Compose(view, indices);
+    }
+
+    /// <summary>
+    /// Space above: while a level fades in Noid already waits at the top, in levels 8 and 14 with a walking picture those
+    /// levels have no tiles for. The original hides every piece of him there, so he stays hidden until the level plays.
+    /// </summary>
+    private bool HiddenAtLevelStart(FrameView view, in EntityView e)
+    {
+        if (_top == 0 || e.Role != EntityRole.Player || view.Mode != (byte)GameMode.Level || view.SubMode >= 7) return false;
+        if (view.Background.Bands[0].Layer != LayerKind.Level) return false;   // the get-ready map
+        string? id = ClassicSpriteList.LayoutIdOf(view, e, _graphics.LevelSpriteSet);
+        if (id == null || _graphics.Layout(id) is not { } pieces) return false;
+        foreach (var p in pieces)
+            if (ClassicSpriteList.PlaceY(p.Dy, e.Flags, e.Y, out _, out _)) return false;
+        return true;
     }
 
     /// <summary>The pack image name of a new picture ($100 and up, decision 0007), from the game content; set by the game.</summary>
@@ -127,11 +160,14 @@ public sealed partial class NativeRenderer
     {
         if (view.Tick == _observedTick) return;
         _observedTick = view.Tick;
+        if (AutoShift) _autoShift.Step(view, view.Background.Level == 0 ? 0 : _graphics.LevelWidth(view.Background.Level), _margin);
         // Ids are never reused, so a gap (a blinking object) keeps the timer; only a new picture restarts it.
         foreach (var e in view.EntitySpan) Time(e, view.Tick);
         // Widescreen shows waiting objects too; only then do their timers run (so the default picture's timing stays N4's).
         if (_margin > 0)
             foreach (var e in view.WaitingSpan) Time(e, view.Tick);
+        if (_top > 0)
+            foreach (var e in view.AboveSpan) Time(e, view.Tick);
         if (_pictureTimes.Count > 64)
             foreach (int id in _pictureTimes.Where(p => p.Value.Seen != view.Tick).Select(p => p.Key).ToList()) _pictureTimes.Remove(id);
     }
@@ -146,11 +182,24 @@ public sealed partial class NativeRenderer
     private int Elapsed(FrameView view, in EntityView e) =>
         _pictureTimes.TryGetValue(e.Id, out var t) && t.Picture == e.Picture ? view.Tick - t.Since : 0;
 
-    /// <summary>A layer's image for this object's picture (with the CHR banks of the band it stands in), or null.</summary>
+    /// <summary>
+    /// A layer's image for this object's picture (with the CHR banks of the band it stands in), or null. An object whose
+    /// origin (Noid's feet) is below the status bar's split takes the banks of the last level band above it: the status
+    /// bar's banks would name another picture (N17: Noid falling into a pit vanished a few frames early).
+    /// </summary>
     private (AssetPack Pack, FrameEntry Entry)? FindArt(FrameView view, in EntityView e, string layoutId, int y)
     {
         if (_graphics.Stack.Layers.Count == 0) return null;
-        ref var band = ref view.Background.Bands[_bandOfLine[Math.Clamp(y, 0, Height - 1)]];
+        var bands = view.Background.Bands;
+        int index = _bandOfLine[Math.Clamp(y, 0, Height - 1)];
+        if (view.Camera.SplitOn && bands[index].Layer != LayerKind.Level)
+            for (int b = index - 1; b >= 0; b--)
+                if (bands[b].Layer == LayerKind.Level)
+                {
+                    index = b;
+                    break;
+                }
+        ref var band = ref bands[index];
         bool isFixed = layoutId.StartsWith("fx", StringComparison.Ordinal);
         int set = isFixed ? 0 : Convert.ToInt32(layoutId[2..4], 16);
         return _graphics.Stack.FindLayerFrame(new FrameKey(isFixed, set, e.Picture, band.SpriteBank, band.BackgroundBank));
@@ -161,9 +210,9 @@ public sealed partial class NativeRenderer
     {
         int r = _scale, w = PictureWidth, tileRows = 8 * r, pieceRows = 16 * r, pieceColumns = 8 * r;
         int palBase = 16 + slot * 4;
-        for (int gy = Math.Max(top, 0); gy < Math.Min(top + 16, Height); gy++)
+        for (int gy = Math.Max(top, -_top); gy < Math.Min(top + 16, Height); gy++)
         {
-            ref var band = ref bg.Bands[_bandOfLine[gy]];
+            ref var band = ref bg.Bands[_bandOfLine[Math.Max(gy, 0)]];
             var sheet = _graphics.Bank((tileByte & 1) == 0 ? band.SpriteBank : band.BackgroundBank);
             if (sheet == null) continue;
             var map = Map(sheet.Scale);
@@ -175,10 +224,10 @@ public sealed partial class NativeRenderer
                 if (flipY) rowInPiece = pieceRows - 1 - rowInPiece;
                 int tile = (tileByte & 0xFE) + rowInPiece / tileRows;
                 int rowBase = (tile * size + map[rowInPiece % tileRows]) * size;
-                int rowStart = (gy * r + sy) * w;
+                int rowStart = ((gy + _top) * r + sy) * w;
                 for (int i = 0; i < 8; i++)
                 {
-                    int gx = left + i + _margin;
+                    int gx = left + i + _spriteLeft;
                     if (gx < 0) continue;
                     if (gx >= GameWidth) break;
                     for (int sx = 0; sx < r; sx++)
@@ -200,7 +249,7 @@ public sealed partial class NativeRenderer
     {
         var image = Image(pack, entry.File);
         int r = _scale, s = entry.ScaleOrOne, w = PictureWidth, h = PictureHeight;
-        int left = (x + _margin) * r - entry.OriginX * r / s, top = y * r - entry.OriginY * r / s;
+        int left = (x + _spriteLeft) * r - entry.OriginX * r / s, top = (y + _top) * r - entry.OriginY * r / s;
         int width = (image.Width * r + s - 1) / s, height = (image.Height * r + s - 1) / s;
         for (int py = Math.Max(top, 0); py < Math.Min(top + height, h); py++)
         {
@@ -235,14 +284,14 @@ public sealed partial class NativeRenderer
         var bg = view.Background;
         var palette = view.Effects.Palette;
         int r = _scale, w = PictureWidth;
-        for (int gy = 0; gy < Height; gy++)
+        for (int gy = -_top; gy < Height; gy++)
         {
-            ref var band = ref bg.Bands[_bandOfLine[gy]];
-            if (!band.SpritesOn) continue;
+            ref var band = ref bg.Bands[_bandOfLine[Math.Max(gy, 0)]];
+            if (!band.SpritesOn || (gy < 0 && band.Layer != LayerKind.Level)) continue;
             int from = band.ClipLeftSprites && !(_margin > 0 && band.Layer == LayerKind.Level) ? (_margin + 8) * r : 0;
             for (int sy = 0; sy < r; sy++)
             {
-                int rowStart = (gy * r + sy) * w;
+                int rowStart = ((gy + _top) * r + sy) * w;
                 for (int px = from; px < w; px++)
                 {
                     int o = rowStart + px, c = _spritePixel[o];

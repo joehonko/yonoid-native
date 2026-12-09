@@ -61,6 +61,8 @@ public static class RomContent
             Paths = paths,
             Screens = screens,
             StartObjects = start,
+            Jobs = RomScenes.Jobs(t), Colours = RomScenes.Colours(t), Messages = RomScenes.Messages(t), Demos = RomScenes.Demos(t), Scenes = RomScenes.Scenes(t),
+            Contest = RomScenes.Contest(t), Minigame = RomScenes.Minigame(t), Sound = RomSound.Build(t),
             Objects = new ObjectData
             {
                 AimDirections = Bytes(t, 0xB03B, 16),
@@ -284,14 +286,9 @@ public static class RomContent
     }
 }
 
-/// <summary>The original's program banks and graphics for <see cref="ClassicData"/> (decision 0007, item 8).</summary>
+/// <summary>The original's sprite layouts (program bank 0) and graphics for <see cref="ClassicData"/> (decision 0007, item 8).</summary>
 public static class RomClassic
 {
-    public static ClassicData Build(NesRom rom)
-    {
-        var banks = new byte[ClassicData.BankCount][];
-        for (int b = 0; b < banks.Length; b++)
-            banks[b] = rom.File.Span.Slice(Mmc1Banks.PrgFileOffset(b, 0), ClassicData.BankSize).ToArray();
-        return new ClassicData(banks, rom.Chr.ToArray());
-    }
+    public static ClassicData Build(NesRom rom) =>
+        new(rom.File.Span.Slice(Mmc1Banks.PrgFileOffset(0, 0), ClassicBank.Size).ToArray(), rom.Chr.ToArray());
 }

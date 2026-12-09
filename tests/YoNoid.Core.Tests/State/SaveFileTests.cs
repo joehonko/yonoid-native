@@ -208,6 +208,52 @@ public class SaveFileTests(ITestOutputHelper output)
         AssertRunsAlike(run, replayed.Run!, "level 2 with checkpoints and the slow timer, replayed");
     }
 
+    /// <summary>N18 (decision 0014): version 4 records the lives rule too; another one is refused, the same loads and replays.</summary>
+    [SkippableFact]
+    public void Saves_keep_the_lives_rule()
+    {
+        Skip.If(Fixtures.Find(Fixtures.RomPath) == null, "ROM is missing (git-ignored local file)");
+        var rom = Rom();
+        var content = TestContent.For(rom);
+        var classic = TestContent.ClassicFor(rom);
+        var rules = new GameRules(false, Lives: LivesRule.Five);
+        var (run, log) = Walked(rom, 2, 400, rules);
+        var bytes = Saved(run, log);
+        Assert.Equal("made with 5 lives", SaveFile.Load(new MemoryStream(bytes), content, classic, Signature).Refused);
+        var loaded = SaveFile.Load(new MemoryStream(bytes), content, classic, Signature, rules: rules);
+        Assert.Null(loaded.Refused);
+        Assert.Equal(rules, loaded.Run!.Logic.Objects!.Rules);
+        var replayed = SaveFile.Load(new MemoryStream(Saved(run, log, fingerprint: "0000000000000000")), content, classic, Signature, rules: rules);
+        Assert.True(replayed.Replayed);
+        AssertRunsAlike(run, replayed.Run!, "level 2 with 5 lives, replayed");
+    }
+
+    /// <summary>A version 3 save (N13) has no lives rule: the original's.</summary>
+    [Fact]
+    public void A_version_3_header_reads_the_original_lives()
+    {
+        var stream = new MemoryStream();
+        using (var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write("YONOIDSAVE");
+            w.Write(3);
+            w.Write("0123456789ABCDEF");
+            w.Write(Signature);
+            w.Write(5);
+            w.Write(false);
+            w.Write(false);
+            w.Write(true);                   // checkpoints
+            w.Write((byte)TimerRule.Slow);
+            w.Write(99L);
+            w.Write(new DateTime(2026, 12, 6, 0, 0, 0, DateTimeKind.Utc).ToBinary());
+            w.Write("level 5");
+        }
+        stream.Position = 0;
+        var info = SaveFile.ReadInfo(stream)!;
+        Assert.Equal(new GameRules(false, Checkpoints: true, Timer: TimerRule.Slow), info.Rules);
+        Assert.Equal(99L, info.Steps);
+    }
+
     /// <summary>A version 2 save (N11) records wide gameplay only: the checkpoints and the timer were the original's.</summary>
     [Fact]
     public void A_version_2_header_reads_wide_gameplay_and_the_original_timer()

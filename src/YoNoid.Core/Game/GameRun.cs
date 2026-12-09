@@ -35,7 +35,7 @@ public sealed partial class GameRun
     public FrameView View { get; } = new();
     /// <summary>Builds <see cref="View"/>; its background base (the pack) is set by the window.</summary>
     public FrameViewBuilder ViewBuilder { get; } = new();
-    /// <summary>A frame view was built at least once (the first frames are set-up with the picture off).</summary>
+    /// <summary><see cref="View"/> shows the current screen: false from a screen set-up (picture off) until the first view built after it.</summary>
     public bool ViewBuilt { get; private set; }
 
     /// <summary>Frames left in which the original is still setting the screen up, picture off.</summary>
@@ -62,7 +62,7 @@ public sealed partial class GameRun
         Rules = rules;
         Ppu = new NesPpu(classic.Chr);
         Apu = new Apu(sampleRate);
-        _spriteList = new SpriteListBuilder(classic.Bank(0));
+        _spriteList = new SpriteListBuilder(classic.SpriteLayouts);
         Logic = new PlayerLogic(content, classic: classic);
         Logic.Objects!.Rules = rules;
         Flow = new GameFlow(Logic, classic, Ppu);
@@ -128,7 +128,11 @@ public sealed partial class GameRun
         }
         CheckpointStep();   // N13: may take a snapshot, or put the run back to it (then the rest runs on the snapshot)
         Busy = Flow.Flow.BusyFrames;
-        if (Busy > 0) return false;
+        if (Busy > 0)
+        {
+            ViewBuilt = false;   // the view still holds the screen before: never drawn again
+            return false;
+        }
         Sprites.FirstSlot = Logic.Level.SpriteOrderHint;
         Sprites.SecondSlot = Logic.Objects.World.SecondSpriteSlot;
         Sprites.LevelSetOverride = Flow.Flow.SpriteSet;

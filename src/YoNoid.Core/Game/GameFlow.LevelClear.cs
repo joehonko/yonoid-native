@@ -220,7 +220,7 @@ public sealed partial class GameFlow
         World.PowerTime = 0;
         Flow.ClearedC2 = 0;
         // The scroll meter goes back to its empty row and the scrolls to 0.
-        for (int i = 0; i < StatusBar.MeterRowsLength; i++) World.StatusTiles[StatusBar.MeterFirstRow + i] = _tables.Fixed(0xD9BE + i);
+        Array.Copy(Content.Scenes.StatusStart, StatusBar.MeterFirstRow, World.StatusTiles, StatusBar.MeterFirstRow, StatusBar.MeterRowsLength);
         World.Scrolls = 0;
         if (Flow.PlayerState != 0) throw new NotSupportedException("The level end's two-player meter rows are not ported yet.");
     }

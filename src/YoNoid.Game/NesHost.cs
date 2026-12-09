@@ -15,7 +15,7 @@ public interface IScene
     /// <summary>One NES frame of logic. Must not depend on real time.</summary>
     void Step(HostInput input);
 
-    /// <summary>Fills a buffer of (256 + 2 x <see cref="PictureMargin"/>) x 240 game pixels times <see cref="PictureScale"/> (each way) with 0xRRGGBB values.</summary>
+    /// <summary>Fills a buffer of (256 + 2 x <see cref="PictureMargin"/>) x (240 + <see cref="PictureTop"/>) game pixels times <see cref="PictureScale"/> (each way) with 0xRRGGBB values.</summary>
     void Draw(Span<int> rgb);
 
     /// <summary>Picture pixels per game pixel of what <see cref="Draw"/> fills.</summary>
@@ -29,6 +29,12 @@ public interface IScene
 
     /// <summary>The host asks for widescreen margins (0-64); a scene that only draws 256 wide ignores it.</summary>
     void RequestMargin(int margin) { }
+
+    /// <summary>Game lines the picture adds above the original 240 (space above, decision 0014).</summary>
+    int PictureTop => 0;
+
+    /// <summary>The host asks for space above (0 or 32 lines); a scene without it ignores it.</summary>
+    void RequestTop(int lines) { }
 
     /// <summary>The largest scale the loaded art is drawn at (automatic scale goes at least this high).</summary>
     int ArtScale => 1;
@@ -48,8 +54,8 @@ public interface IScene
     /// <summary>True if the scene makes sound (see <see cref="RenderAudio"/>).</summary>
     bool HasAudio => false;
 
-    /// <summary>Fills the samples for the logic step just taken (interleaved stereo, -1 to 1), in the original sound or the clean one (N10c).</summary>
-    void RenderAudio(Span<float> stereo, SoundStyle style) { }
+    /// <summary>Fills the samples for the logic step just taken (interleaved stereo, -1 to 1), in the original sound or the clean one (N10c), with the options' music and effects volumes (N21).</summary>
+    void RenderAudio(Span<float> stereo, GameOptions options) { }
 
     /// <summary>Called at start-up and whenever an option changes.</summary>
     void ApplyOptions(GameOptions options) { }
@@ -109,7 +115,9 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
     /// cropping them is a deliberate liberty of this port (decided 2026-10-03); the option "show overscan" shows all 240.
     /// </summary>
     private const int CroppedHeight = 235;
-    private int ShownHeight => Options.ShowOverscan ? ScreenHeight : CroppedHeight;
+    private int LevelLines => Options.ShowOverscan ? ScreenHeight : CroppedHeight;
+    /// <summary>Lines shown with the space above when the option is on (the native picture only).</summary>
+    private int ShownHeight => LevelLines + (Options.SpaceAbove && _scene.NativePicture == true ? NativeRenderer.SpaceAbove : 0);
 
     /// <summary>The enhancement options (all off unless the user switched them on).</summary>
     public static GameOptions Options { get; set; } = new();
@@ -146,7 +154,13 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
     public NesHost(IScene scene, int initialScale = 3)
     {
         _scene = scene;
-        if (AudioEnabled && scene.HasAudio) _audio = new AudioOutput();
+        if (AudioEnabled && scene.HasAudio)
+        {
+            // N22: with no usable sound device (no sound server on Linux, a WSL session whose sound dropped out) MonoGame
+            // throws; the game then runs silent instead of stopping.
+            try { _audio = new AudioOutput(); }
+            catch (Microsoft.Xna.Framework.Audio.NoAudioHardwareException e) { RunLog.Write($"No sound: {e.Message} The game runs silent."); }
+        }
         _graphics = new GraphicsDeviceManager(this)
         {
             PreferredBackBufferWidth = WindowWidth(initialScale),
@@ -186,7 +200,7 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
     {
         int scale = WindowScale();
         change();
-        if (setting is MenuSetting.Widescreen or MenuSetting.TvPixels or MenuSetting.Overscan or MenuSetting.WideGameplay or MenuSetting.Style or MenuSetting.Rules) ResizeWindow(scale);
+        if (setting is MenuSetting.Widescreen or MenuSetting.TvPixels or MenuSetting.Overscan or MenuSetting.SpaceAbove or MenuSetting.WideGameplay or MenuSetting.Style or MenuSetting.Rules) ResizeWindow(scale);
         Options.Save();
         // The sprite colours and the smoothed art are layers: the packs load again with the new look (the game goes on; its content is the same).
         string? reloaded = setting is MenuSetting.SpriteColours or MenuSetting.SmoothArt or MenuSetting.Style ? _scene.ReloadPacks() : null;
@@ -213,6 +227,7 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
         (string name, bool on) = setting switch
         {
             MenuSetting.Widescreen => ("WIDESCREEN", Options.Widescreen),
+            MenuSetting.SpaceAbove => ("SPACE ABOVE", Options.SpaceAbove),
             MenuSetting.TvPixels => ("TV PIXELS 8:7", Options.TvPixels),
             MenuSetting.FillWindow => ("FILL WINDOW", Options.FillWindow),
             MenuSetting.WholeFrameSprites => ("WHOLE FRAME SPRITES", Options.DrawWholeFrames),
@@ -446,7 +461,7 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
             if (_audio != null)
             {
                 var batch = new float[2 * _audio.NextBatchSize(_pacer.StepRate)];
-                _scene.RenderAudio(batch, Options.Sound);   // always rendered, so the hardware model stays in step even when a batch is dropped
+                _scene.RenderAudio(batch, Options);   // always rendered, so the hardware model stays in step even when a batch is dropped
                 _audio.Submit(batch);
             }
             _stepsThisWindow++;
@@ -565,11 +580,11 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
     private const int MaxMargin = NativeRenderer.MaxMargin;
 
     /// <summary>The window's layout for the current options, at most <paramref name="maxMargin"/> per side, with the picture scale given (0 = the options' choice).</summary>
-    private PictureLayout Layout(int maxMargin, int pictureScale = 0)
+    private PictureLayout Layout(int maxMargin, int pictureScale = 0, int lines = 0)
     {
         var viewport = GraphicsDevice.Viewport;
         // Wide gameplay (decision 0010): the side areas are play space, always shown whole whatever the window's shape.
-        return PictureFit.Fit(viewport.Width, viewport.Height, ShownHeight, PixelShape, Mode, maxMargin,
+        return PictureFit.Fit(viewport.Width, viewport.Height, lines > 0 ? lines : ShownHeight, PixelShape, Mode, maxMargin,
             pictureScale != 0 ? pictureScale : Options.PictureScale, AutoScaleCap, _scene.ArtScale, fullMargin: Options.WideGameplay);
     }
 
@@ -618,8 +633,8 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
         Present();
     }
 
-    /// <summary>The margin and scale of the texture last uploaded (what <see cref="Draw"/> shows).</summary>
-    private int _frameMargin, _frameScale = 1;
+    /// <summary>The margin, scale and game lines of the texture last uploaded (what <see cref="Draw"/> shows).</summary>
+    private int _frameMargin, _frameScale = 1, _frameLines = CroppedHeight;
 
     private void Present()
     {
@@ -627,9 +642,10 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
         var wanted = Layout(Options.ShowSides ? MaxMargin : 0);
         _scene.RequestMargin(wanted.Margin);
         _scene.RequestPictureScale(wanted.PictureScale);
+        _scene.RequestTop(Options.SpaceAbove ? NativeRenderer.SpaceAbove : 0);
         int scale = _scene.PictureScale, margin = _scene.PictureMargin;
-        int width = (ScreenWidth + 2 * margin) * scale, height = ScreenHeight * scale;
-        (_frameMargin, _frameScale) = (margin, scale);
+        int width = (ScreenWidth + 2 * margin) * scale, height = (ScreenHeight + _scene.PictureTop) * scale;
+        (_frameMargin, _frameScale, _frameLines) = (margin, scale, LevelLines + _scene.PictureTop);
         if (_frame == null || _frame.Width != width || _frame.Height != height)
         {
             _frame?.Dispose();
@@ -643,7 +659,7 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
         _drawSeconds += _pictureLast;
         _drawCalls++;
         start = _clock.Elapsed.TotalSeconds;
-        if (_menu.IsOpen) _menu.Draw(_rgb, width, margin * scale, scale, ShownHeight);
+        if (_menu.IsOpen) _menu.Draw(_rgb, width, margin * scale, scale, _frameLines);
         if (_clock.Elapsed.TotalSeconds < _toastUntil) TinyFont.Draw(_rgb, width, margin * scale + 4, 4, _toast, scale: scale);
         for (int i = 0; i < _rgb.Length; i++)
         {
@@ -695,15 +711,15 @@ public sealed class NesHost : Microsoft.Xna.Framework.Game, IMenuHost
     {
         GraphicsDevice.Clear(Color.Black);
         // The layout for the texture last uploaded; if the window got narrower since, its middle is shown.
-        var layout = Layout(_frameMargin, _frameScale);
+        var layout = Layout(_frameMargin, _frameScale, _frameLines);
         int pictureScale = _frameScale, cut = (_frameMargin - layout.Margin) * pictureScale;
         var target = new Rectangle(layout.TargetX, layout.TargetY, layout.TargetWidth, layout.TargetHeight);
-        var source = new Rectangle(cut, 0, layout.GameWidth * pictureScale, ShownHeight * pictureScale);
+        var source = new Rectangle(cut, 0, layout.GameWidth * pictureScale, _frameLines * pictureScale);
         // Hard edges when the window shows whole picture pixels; otherwise smooth (sharp: the picture is drawn at least as large as shown where possible).
         _spriteBatch.Begin(samplerState: layout.PointSampling ? SamplerState.PointClamp : SamplerState.LinearClamp);
         _spriteBatch.Draw(_frame!, target, source, Color.White);
         _spriteBatch.End();
-        double scale = layout.TargetHeight / (double)ShownHeight;
+        double scale = layout.TargetHeight / (double)_frameLines;
 
         _drawsThisWindow++;
         double now = _clock.Elapsed.TotalSeconds, span = now - _statsStart;

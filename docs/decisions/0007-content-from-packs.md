@@ -73,3 +73,8 @@ So content cannot be edited or added without touching code, and the game needs t
   readable data (music, scenes) is later work.
 - **New pictures show as whole frames even in the exact piece mode.** That is a visible difference only where new
   content is on screen.
+
+## Follow-up (N20, 2026-12-08)
+Music and sound, screen jobs, texts, palettes, demos, contest and minigame are now readable files in `content/`
+(`docs/pack-format.md`, "Scenes and sound"). `classic/` keeps only the sprite layouts (`prg0.bin`) and the tiles
+(`chr.bin`). The new files count in the content signature only when a layer brings them, so saves from before N20 load.

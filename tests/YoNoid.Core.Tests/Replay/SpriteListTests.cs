@@ -28,7 +28,7 @@ public class SpriteListTests(ITestOutputHelper output)
     {
         var capture = Capture.Require(file);
         string romPath = Fixtures.Require(Fixtures.RomPath);
-        var builder = new SpriteListBuilder(TestContent.ClassicFor(NesRom.Load(romPath)).Bank(0));
+        var builder = new SpriteListBuilder(TestContent.ClassicFor(NesRom.Load(romPath)).SpriteLayouts);
 
         int compared = 0, mismatched = 0, sideEntries = 0;
         foreach (var (start, end) in capture.Segments())

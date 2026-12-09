@@ -1,3 +1,5 @@
+using YoNoid.Core.Content;
+using YoNoid.Core.Objects;
 using YoNoid.Core.Player;
 namespace YoNoid.Core.Game;
 
@@ -5,27 +7,17 @@ namespace YoNoid.Core.Game;
 /// Game mode 10, the pizza contest that ends levels 1, 3, 5, 7, 9, 11, 13 and 14 (fixed bank for sub-modes 0, 2 and 4,
 /// PRG bank 5 for the rest; rom-notes.md, "Milestone 8 research"). Two boards of cards are dealt, a cursor moves over
 /// them, and each turn compares two card values; the result changes the counters. Everything here keeps the original's
-/// bytes and order; the working bytes share their addresses with level variables (see <see cref="Mem"/>).
+/// order; its working bytes are in <see cref="ContestState"/>.
 /// What the cards and counters mean is a Hypothesis; the names below are guesses from how the bytes are used.
 /// </summary>
 public sealed partial class GameFlow
 {
-    private const int Reveal = 0x8E;        // next card to turn face up while the boards are shown
-    private const int Half = 0x90;          // bit 7 set while the right-hand board is the one being worked on
-    private const int Cursor = 0x91;        // the cursor's cell, 1-20
-    private const int Streak = 0x94;        // a counter of equal results (bit 7 / bit 6 mark which side)
-    private const int Verdict = 0x95;       // 0 equal, bit 7 the first value lower, bit 6 higher
-    private const int LeftCount = 0x97, RightCount = 0x98;
-    private const int ChosenCard = 0x9A, DealtCard = 0x9B, ChosenCell = 0x9C, DealtCell = 0x9D;
-    private const int Ticks = 0xB0;
-    private const int ValueB = 0xCC, ValueA = 0xCD;
-    private const int WaitFrames = 0xE7;
-    private const int Board = 0x05D0, Prizes = 0x05E0;   // 16 dealt cards, 20 cell contents
-    private const int RowA = 0x0786, RowB = 0x078D, RowC = 0x0794, RowD = 0x079B, RowE = 0x07A2, RowF = 0x07A9;
+    private ContestState Bout => Scenes.Contest;
 
     private void Snd(int n) => World.Request((byte)n);
     private void Job(int n) => QueueJob(n);
-    private byte Bank5(int address) => _tables.InBank(5, address);
+    private ContestData Cards => Content.Contest;
+    private ContestRival Rival => Cards.Rivals[Cards.RivalOfLevel[Level.Level]];
 
     /// <summary>Mode 10: sub-modes 0, 2 and 4 are the fixed bank's screen set-ups; all others run the bank 5 code every frame.</summary>
     private void Contest()
@@ -46,8 +38,8 @@ public sealed partial class GameFlow
                 return;
         }
         World.TimerTick++;
-        Mem[0x0630] = 0x90;
-        Mem[0x063D] = 0xA0;
+        O[0].Frame = 0x90;
+        O[13].Frame = 0xA0;
         ContestStep();
         Logic.DeferredPaletteJobs();
     }
@@ -58,19 +50,17 @@ public sealed partial class GameFlow
         Level.FineX = 0x80;
         Fade();
         Flow.SplitOn = 1;
-        int row = _tables.Fixed(0xE59D + Level.Level);
-        Flow.SpriteChr = _tables.Fixed(0xE5D0 + row);
-        Mem[0x063D] = Mem[0x065D] = _tables.Fixed(0xE5C7 + row);
-        Mem[0x01BD] = _tables.Fixed(0xE5AC + row);
-        Mem[0x01BE] = _tables.Fixed(0xE5B5 + row);
-        Mem[0x01BF] = _tables.Fixed(0xE5BE + row);
+        var rival = Rival;
+        Flow.SpriteChr = rival.SpriteBank;
+        O[13].Frame = O[13].ScriptPos = rival.Picture;
+        rival.Colours.CopyTo(Level.Palette, 0x3D);
     }
 
     private void ContestStep()
     {
         switch (Level.SubMode)
         {
-            case 0x01: Mem[0xC4] = 0; Level.SubMode++; break;
+            case 0x01: Player.Jumping = 0; Level.SubMode++; break;
             case 0x03: Level.SubMode++; break;
             case 0x05: DealRows(); break;
             case 0x06: Prepare(); break;
@@ -79,24 +69,24 @@ public sealed partial class GameFlow
             case 0x0A: StartMessage(0x1A); break;
             case 0x0B or 0x3E: ContinueOnButton(); break;
             case 0x0C: RevealBoards(); break;
-            case 0x0D: Mem[0xDE] = 0; StartMessage(0x1B); break;
+            case 0x0D: Bout.Power = 0; StartMessage(0x1B); break;
             case 0x0F: SlideOn(); break;
             case 0x10: DealOne(); break;
             case 0x11 or 0x1A: CursorStart(); break;
             case 0x12: CursorSweep(); break;
             case 0x13: CursorToDealt(); break;
             case 0x14: ShowDealt(); break;
-            case 0x15: Mem[Half] = 0; DrawCard(0, Mem[DealtCell] + 1); Level.SubMode++; break;
+            case 0x15: Bout.Half = 0; DrawCard(0, Bout.DealtCell + 1); Level.SubMode++; break;
             case 0x16 or 0x1E: SlideRepeat(); break;
             case 0x17: PrizeScreen(); break;
-            case 0x19: Mem[Half] = 0xFF; if (!SlideLeft()) Level.SubMode++; break;
+            case 0x19: Bout.Half = 0xFF; if (!SlideLeft()) Level.SubMode++; break;
             case 0x1B: ChooseCell(); break;
             case 0x1C: TakeCard(); break;
-            case 0x1D: Mem[Half] = 0xFF; DrawCard(0, Mem[ChosenCell] + 1); Level.SubMode++; break;
+            case 0x1D: Bout.Half = 0xFF; DrawCard(0, Bout.ChosenCell + 1); Level.SubMode++; break;
             case 0x1F: StartMessage(9); break;
-            case 0x20: Mem[0x0630] = 0x91; Mem[0x063D] = 0xA1; WaitForText(); break;
-            case 0x21: Mem[Half] = 0; DrawCard(0x0B, 0); Level.SubMode++; break;
-            case 0x22: Mem[Half] = 0xFF; DrawCard(0x0B, 0); Level.SubMode++; break;
+            case 0x20: O[0].Frame = 0x91; O[13].Frame = 0xA1; WaitForText(); break;
+            case 0x21: Bout.Half = 0; DrawCard(0x0B, 0); Level.SubMode++; break;
+            case 0x22: Bout.Half = 0xFF; DrawCard(0x0B, 0); Level.SubMode++; break;
             case 0x23: Compare(); break;
             case 0x24: SpinUp(); break;
             case 0x25: SpinSetUp(); break;
@@ -112,19 +102,19 @@ public sealed partial class GameFlow
             case 0x31: Finish(1); break;
             case 0x32 or 0x47: Pose(0x98, 0xAA); ContinueOnButton(); break;
             case 0x33 or 0x48: EndOfContest(); break;
-            case 0x34: if (Mem[0x078C] == 0x1E) StartMessage(0x13); else Level.SubMode += 2; break;
+            case 0x34: if (Bout.LeftUntouched) StartMessage(0x13); else Level.SubMode += 2; break;
             case 0x35: Pose(0x9A, 0xA8); WaitForText(); break;
-            case 0x36: Pose(0x9A, 0xA8); StartMessage(Mem[0x078C] == 0x1E ? 0x1F : 0x12); break;
+            case 0x36: Pose(0x9A, 0xA8); StartMessage(Bout.LeftUntouched ? 0x1F : 0x12); break;
             case 0x37: Pose(0x9A, 0xA8); ContinueOnButton(); break;
-            case 0x38: Mem[0xD3] = 0xFE; StartMessage(0x14); break;
+            case 0x38: World.WorldFlags = 0xFE; StartMessage(0x14); break;
             case 0x3A: LoseContest(); break;
             case 0x3B: StartMessage(0x15); break;
             case 0x3D: StartMessage(0x16); break;
             case 0x3F: Level.SubMode = 0x38; break;
-            case 0x40: Mem[0xE3] &= 0xF7; Mem[0xDE] = 0; StartMessage(0x1C); break;
+            case 0x40: World.ItemCounter &= 0xF7; Bout.Power = 0; StartMessage(0x1C); break;
             case 0x41: Fidget(0x9E, 0xAE); break;
             case 0x42: TakeBackTurn(); break;
-            case 0x43: Mem[Streak] = 0; Mem[0xE3] &= 0x7F; StartMessage(7); break;
+            case 0x43: Bout.Streak = 0; World.ItemCounter &= 0x7F; StartMessage(7); break;
             case 0x44: Fidget(0x9C, 0xAC); break;
             case 0x45: Level.SubMode = 0x0D; break;
             case 0x46: Finish(0); break;
@@ -137,15 +127,16 @@ public sealed partial class GameFlow
     /// <summary>Waits while a message is being typed; then, after 32 quiet frames, presses the A button by itself.</summary>
     private void WaitForText()
     {
-        if (Mem[TextAddressHigh] != 0)
+        var text = Scenes.Text;
+        if (text.Typing)
         {
-            Mem[WaitFrames] = 0;
+            text.WaitFrames = 0;
             return;
         }
-        Mem[WaitFrames]++;
-        if (Mem[WaitFrames] >= 0x20)
+        text.WaitFrames++;
+        if (text.WaitFrames >= 0x20)
         {
-            Mem[0x65] |= 0x80;
+            Scenes.Pressed |= Buttons.A;
             ContinueOnButton();
         }
     }
@@ -153,8 +144,8 @@ public sealed partial class GameFlow
     /// <summary>Moves on when the message has been typed and A is newly pressed.</summary>
     private void ContinueOnButton()
     {
-        if (Mem[TextAddressHigh] != 0) return;
-        if ((Mem[0x65] & 0x80) != 0) Level.SubMode++;
+        if (Scenes.Text.Typing) return;
+        if ((Scenes.Pressed & Buttons.A) != 0) Level.SubMode++;
     }
 
     /// <summary>The figure's picture by the frame counter (two pictures alternate every 16 frames), in slots 0 and 13.</summary>
@@ -165,8 +156,8 @@ public sealed partial class GameFlow
             slot0++;
             slot13++;
         }
-        Mem[0x063D] = (byte)slot13;
-        Mem[0x0630] = (byte)slot0;
+        O[13].Frame = (byte)slot13;
+        O[0].Frame = (byte)slot0;
     }
 
     /// <summary>Like <see cref="Pose"/> but alternating every 8 frames, for the two fidgeting figures.</summary>
@@ -177,8 +168,8 @@ public sealed partial class GameFlow
             slot0++;
             slot13++;
         }
-        Mem[0x063D] = (byte)slot13;
-        Mem[0x0630] = (byte)slot0;
+        O[13].Frame = (byte)slot13;
+        O[0].Frame = (byte)slot0;
         WaitForText();
     }
 
@@ -187,32 +178,32 @@ public sealed partial class GameFlow
     /// <summary>Resets the counters, fills the six rows of seven cells and queues the boards; then takes some cards out by level.</summary>
     private void DealRows()
     {
-        Mem[LeftCount] = Mem[RightCount] = 0x12;
-        Mem[0xED] = Mem[0xEE] = 0;
+        Bout.LeftCount = Bout.RightCount = 0x12;
+        Bout.LeftTaken = Bout.RightTaken = 0;
         for (int y = 0; y < 7; y++)
         {
-            byte v = Bank5(0xB19B + y);
-            foreach (int row in new[] { RowA, RowB, RowC, RowD, RowE, RowF }) Mem[row + y] = v;
+            byte v = Cards.BoardRow[y];
+            foreach (int row in new[] { ContestState.RowA, ContestState.RowB, ContestState.RowC, ContestState.RowD, ContestState.RowE, ContestState.RowF }) Bout.Cards[row + y] = v;
         }
         Job(0x26);
-        for (int count = Bank5(0xB18C + Level.Level); count != 0; count--)
+        for (int count = Cards.CardsRemoved[Level.Level]; count != 0; count--)
         {
             RemoveCard();
-            Mem[LeftCount]--;
+            Bout.LeftCount--;
         }
         Job(0x25);
-        Mem[0xC4] = 0;
+        Player.Jumping = 0;
         Level.SubMode++;
     }
 
     /// <summary>Takes one card out of the left board: the first filled cell (1-6) of the third row, else the second, else the first.</summary>
     private void RemoveCard()
     {
-        foreach (int row in new[] { RowC, RowB, RowA })
+        foreach (int row in new[] { ContestState.RowC, ContestState.RowB, ContestState.RowA })
             for (int x = 1; x < 7; x++)
-                if (Mem[row + x] != 0)
+                if (Bout.Cards[row + x] != 0)
                 {
-                    Mem[row + x] = 0;
+                    Bout.Cards[row + x] = 0;
                     return;
                 }
     }
@@ -221,37 +212,35 @@ public sealed partial class GameFlow
     private void Prepare()
     {
         Level.FineX = 0x80;
-        Mem[Reveal] = 1;
-        Mem[Half] = 0;
-        Mem[Streak] = 0;
-        int x = (Mem[0x07D3] & 1) != 0 ? 1 : 0;
-        int a = Bank5(0xBD0E + Level.Level);
+        Scenes.Progress = 1;
+        Bout.Half = 0;
+        Bout.Streak = 0;
+        int x = (World.TimerTiles[3] & 1) != 0 ? 1 : 0;
+        int a = Cards.DealOfLevel[Level.Level];
         if (x == 1) a += 0x10;
-        int y = (a + (Mem[0x04DD] & 0x0F)) & 0xFF;
+        int y = (a + (World.StatusTiles[StatusBar.ScoreTop + 4] & 0x0F)) & 0xFF;
         for (x = 0; x < 0x10; x++)
         {
-            Mem[Board + x] = Bank5(0xBD1D + y);
+            Bout.Board[x] = Cards.Deals[y >> 4][y & 0x0F];
             y = (y & 0x0F) == 0x0F ? y & 0xF0 : y + 1;
         }
-        x = (Mem[0x04DC] & 1) != 0 ? 1 : 0;
-        a = Level.Level >= 8 ? 0x28 : 0;
-        if (x != 0) a += 0x14;
-        for (x = 0; x < 0x14; x++) Mem[Prizes + x] = Bank5(0xBE1D + a + x);
-        Mem[0x07D8] = Mem[0x07D9] = 0x30;
+        x = (World.StatusTiles[StatusBar.ScoreTop + 3] & 1) != 0 ? 1 : 0;
+        Cards.PlayerCards[(Level.Level >= 8 ? 2 : 0) + x].CopyTo(Bout.Prizes, 0);
+        Bout.DoubleDigit = Bout.TripleDigit = 0x30;
         byte items = World.ItemCounter;
-        if ((items & 0x80) != 0) Mem[0x05EA] = 0x84;
-        if ((items & 0x08) != 0) Mem[0x05EF] = 0x88;
+        if ((items & 0x80) != 0) Bout.Prizes[10] = 0x84;
+        if ((items & 0x08) != 0) Bout.Prizes[15] = 0x88;
         if ((items & 0x70) != 0)
         {
             int v = items & 0x70;
-            Mem[0x05E0] = (byte)(((v - 0x10) | 0x80) | 1);
-            Mem[0x07D8] = (byte)(v >> 4 | 0x30);
+            Bout.Prizes[0] = (byte)(((v - 0x10) | 0x80) | 1);
+            Bout.DoubleDigit = (byte)(v >> 4 | 0x30);
         }
         if ((items & 0x07) != 0)
         {
             int v = items & 0x07;
-            Mem[0x05E5] = (byte)((((v << 4) & 0xFF) - 0x10 | 0x80) | 2);
-            Mem[0x07D9] = (byte)(v | 0x30);
+            Bout.Prizes[5] = (byte)((((v << 4) & 0xFF) - 0x10 | 0x80) | 2);
+            Bout.TripleDigit = (byte)(v | 0x30);
         }
         QueueCounters();
         StartMessage(0x19);
@@ -263,30 +252,30 @@ public sealed partial class GameFlow
         var q = Logic.Video;
         for (int y = 0; y < 10; y++)
         {
-            byte a = Bank5(0xB0FA + y);
+            byte a = Cards.CounterWrites[y];
             if (a == 0xFE)
             {
-                if (Mem[0x07D8] == 0x30)
+                if (Bout.DoubleDigit == 0x30)
                 {
                     q[q.Length - 1] = 0;
                     a = 0;
                 }
-                else a = Mem[0x07D8];
+                else a = Bout.DoubleDigit;
             }
             else if (a == 0xFF)
             {
-                if (Mem[0x07D9] == 0x30)
+                if (Bout.TripleDigit == 0x30)
                 {
                     q[q.Length - 1] = 0;
                     a = 0;
                 }
-                else a = Mem[0x07D9];
+                else a = Bout.TripleDigit;
             }
             q.Add(a);
         }
         Level.VideoQueue = (byte)q.Length;
-        Mem[0x0613] = 0x1F;
-        Mem[0x0633] = 0x80;
+        O[3].X = 0x1F;
+        O[3].Frame = 0x80;
     }
 
     private void Introduction()
@@ -298,19 +287,19 @@ public sealed partial class GameFlow
     /// <summary>Turns the cards of both boards face up one by one (the right-hand board after the left-hand one).</summary>
     private void RevealBoards()
     {
-        int y = Mem[Reveal];
-        int x = (Mem[Half] & 0x80) != 0 ? Mem[0x05DF + y] : Mem[0x05CF + y];
+        int y = Scenes.Progress;
+        int x = (Bout.Half & 0x80) != 0 ? Bout.Prizes[y - 1] : Bout.Board[y - 1];
         DrawCard(x, y);
-        Mem[Reveal]++;
-        if (Mem[Reveal] == 0x15)
+        Scenes.Progress++;
+        if (Scenes.Progress == 0x15)
         {
             Level.SubMode++;
             return;
         }
-        if (Mem[Reveal] == 0x11 && (Mem[Half] & 0x80) == 0)
+        if (Scenes.Progress == 0x11 && (Bout.Half & 0x80) == 0)
         {
-            Mem[Reveal] = 1;
-            Mem[Half] = 0xFF;
+            Scenes.Progress = 1;
+            Bout.Half = 0xFF;
         }
     }
 
@@ -318,17 +307,17 @@ public sealed partial class GameFlow
 
     private bool SlideRight()
     {
-        int a = Mem[0x62];
+        int a = Level.FineX;
         if (a >= 0xF0) return false;
-        Mem[0x62] = (byte)(a + 8);
+        Level.FineX = (byte)(a + 8);
         return true;
     }
 
     private bool SlideLeft()
     {
-        int a = Mem[0x62];
+        int a = Level.FineX;
         if (a < 0x11) return false;
-        Mem[0x62] = (byte)(a - 8);
+        Level.FineX = (byte)(a - 8);
         return true;
     }
 
@@ -340,8 +329,8 @@ public sealed partial class GameFlow
     private void SlideRepeat()
     {
         bool moved;
-        if ((Mem[0x62] & 0x80) == 0) moved = SlideRight();
-        else if (Mem[0x62] == 0x80) moved = false;
+        if ((Level.FineX & 0x80) == 0) moved = SlideRight();
+        else if (Level.FineX == 0x80) moved = false;
         else moved = SlideLeft();
         if (!moved) Level.SubMode++;
     }
@@ -351,57 +340,51 @@ public sealed partial class GameFlow
     /// <summary>Takes a card from the dealt cards, starting at a place picked from a free-running counter.</summary>
     private void DealOne()
     {
-        Mem[Half] = 0;
-        int y = Mem[0xE2] & 0x0F;
+        Bout.Half = 0;
+        int y = World.TimerTick & 0x0F;
         byte a;
-        while ((a = Mem[Board + y]) == 0)
+        while ((a = Bout.Board[y]) == 0)
         {
             y++;
             if (y == 0x10) y = 0;
         }
-        Mem[DealtCard] = a;
-        Mem[ValueB] = Bank5(0xBE6D + a);
-        Mem[DealtCell] = (byte)y;
-        Mem[Board + y] = 0;
+        Bout.DealtCard = a;
+        Bout.ValueB = Cards.CardValues[a];
+        Bout.DealtCell = (byte)y;
+        Bout.Board[y] = 0;
         Level.SubMode++;
     }
 
     private void CursorStart()
     {
-        Mem[Half] = 0xFF;
-        Mem[Ticks] = 0;
-        Mem[Cursor] = 1;
-        Mem[0x0601] = 3;
-        Mem[0x0631] = 0x81;
+        Bout.Half = 0xFF;
+        Bout.Ticks = 0;
+        Bout.Cursor = 1;
+        O[1].Show();
+        O[1].Frame = 0x81;
         PlaceCursor();
         Level.SubMode++;
     }
 
     private void PlaceCursor()
     {
-        int x = Mem[Cursor];
-        byte a = Bank5(0xBB59 + x);
-        byte y = Bank5(0xBB33 + x);
-        if ((Mem[Half] & 0x80) == 0)
-        {
-            y = Bank5(0xBB22 + x);
-            a = Bank5(0xBB48 + x);
-        }
-        Mem[0x0621] = a;
-        Mem[0x0611] = y;
+        int x = Bout.Cursor;
+        var cell = (Bout.Half & 0x80) != 0 ? Cards.PlayerCells[x] : Cards.RivalCells[x];
+        O[1].Y = cell.CursorY;
+        O[1].X = cell.CursorX;
     }
 
     private void CursorSweep()
     {
-        Mem[Half] = 0;
+        Bout.Half = 0;
         if ((Level.FrameCounter & 3) != 0) return;
-        if (Mem[Cursor] == 0x11)
+        if (Bout.Cursor == 0x11)
         {
-            Mem[Cursor] = 1;
+            Bout.Cursor = 1;
             Level.SubMode++;
             return;
         }
-        Mem[Cursor]++;
+        Bout.Cursor++;
         PlaceCursor();
         Snd(0x11);
     }
@@ -409,14 +392,14 @@ public sealed partial class GameFlow
     private void CursorToDealt()
     {
         if ((Level.FrameCounter & 7) != 0) return;
-        int a = (Mem[Cursor] - 1) & 0xFF;
-        if (a == Mem[DealtCell])
+        int a = (Bout.Cursor - 1) & 0xFF;
+        if (a == Bout.DealtCell)
         {
             Level.SubMode++;
             return;
         }
-        if (a == 0x10) Mem[Cursor] = 0;
-        else Mem[Cursor]++;
+        if (a == 0x10) Bout.Cursor = 0;
+        else Bout.Cursor++;
         PlaceCursor();
         Snd(0x11);
     }
@@ -424,20 +407,20 @@ public sealed partial class GameFlow
     private void ShowDealt()
     {
         Snd(0x1F);
-        Mem[0x0601] = 0;
-        DrawCard(Mem[DealtCard], 0);
+        O[1].Clear();
+        DrawCard(Bout.DealtCard, 0);
         Level.SubMode++;
     }
 
     private void PrizeScreen()
     {
-        Mem[0x03FF] = 8;
-        Mem[0x03F6] = 2;
-        Mem[0x03FC] = 2;
-        Mem[0x03F7] = 0xF0;
-        Mem[0x03F8] = 0xF1;
-        Mem[0x03FD] = 0xF2;
-        Mem[0x03FE] = 0xF3;
+        Bout.Countdown = 8;
+        Bout.CountdownTiles[0] = 2;
+        Bout.CountdownTiles[3] = 2;
+        Bout.CountdownTiles[1] = 0xF0;
+        Bout.CountdownTiles[2] = 0xF1;
+        Bout.CountdownTiles[4] = 0xF2;
+        Bout.CountdownTiles[5] = 0xF3;
         Job(0x0A);
         StartMessage(8);
     }
@@ -448,20 +431,20 @@ public sealed partial class GameFlow
     /// </summary>
     private void ChooseCell()
     {
-        Mem[Half] = 0xFF;
+        Bout.Half = 0xFF;
         CountDown();
         MoveSelection();
-        int x = Mem[Cursor];
-        int a = Mem[0x65];
+        int x = Bout.Cursor;
+        int a = (int)Scenes.Pressed;
         bool moved = false;
         bool carry = (a & 1) != 0;
         a >>= 1;
         if (carry)
         {
-            a = Mem[0x0611];
+            a = O[1].X;
             if (a != 0x90)
             {
-                Mem[Cursor]++;
+                Bout.Cursor++;
                 x++;
                 moved = true;
             }
@@ -472,10 +455,10 @@ public sealed partial class GameFlow
             a >>= 1;
             if (carry)
             {
-                a = Mem[0x0611];
+                a = O[1].X;
                 if (a != 0x10)
                 {
-                    Mem[Cursor]--;
+                    Bout.Cursor--;
                     x--;
                     moved = true;
                 }
@@ -487,9 +470,9 @@ public sealed partial class GameFlow
             a >>= 1;
             if (carry)
             {
-                if (Mem[0x0621] != 0x84)
+                if (O[1].Y != 0x84)
                 {
-                    Mem[Cursor] = (byte)(x + 5);
+                    Bout.Cursor = (byte)(x + 5);
                     moved = true;
                 }
             }
@@ -497,9 +480,9 @@ public sealed partial class GameFlow
             {
                 carry = (a & 1) != 0;
                 a >>= 1;
-                if (carry && Mem[0x0621] != 0x24)
+                if (carry && O[1].Y != 0x24)
                 {
-                    Mem[Cursor] = (byte)(x - 5);
+                    Bout.Cursor = (byte)(x - 5);
                     moved = true;
                 }
             }
@@ -515,10 +498,10 @@ public sealed partial class GameFlow
     /// <summary>A newly pressed: with the cursor on a filled cell, turn it over (or take the prize, or refuse with a sound).</summary>
     private void PickCell(int x)
     {
-        if ((Mem[0x65] & 0x80) == 0) return;
-        if (Mem[0x0601] != 3) return;
+        if ((Scenes.Pressed & Buttons.A) == 0) return;
+        if (!O[1].IsShown) return;
         x = (x - 1) & 0xFF;
-        byte cell = Mem[Prizes + x];
+        byte cell = Bout.Prizes[x];
         if (cell == 0)
         {
             Snd(0x0E);
@@ -526,90 +509,90 @@ public sealed partial class GameFlow
         }
         if (cell < 0x80)
         {
-            Mem[0x0601] = 0;
-            Mem[0x0603] = 0;
+            O[1].Clear();
+            O[3].Clear();
             Level.SubMode++;
             return;
         }
-        if (Mem[0xDE] != 0)
+        if (Bout.Power != 0)
         {
             Snd(0x0E);
             return;
         }
-        Mem[0xDE] = (byte)(cell & 0x0F);
+        Bout.Power = (byte)(cell & 0x0F);
         if ((cell & 0x70) == 0)
         {
-            Mem[Prizes + x] = 0;
+            Bout.Prizes[x] = 0;
             DrawCard(0, x + 1);
         }
         int kind = cell & 0x0F;
         if (kind == 1)
         {
-            Mem[0xE3] -= 0x10;
-            Mem[0x07D8]--;
+            World.ItemCounter -= 0x10;
+            Bout.DoubleDigit--;
             Spend(0x2A, x);
         }
         else if (kind == 2)
         {
-            Mem[0xE3]--;
-            Mem[0x07D9]--;
+            World.ItemCounter--;
+            Bout.TripleDigit--;
             Spend(0x4A, x);
         }
         Snd(0x1F);
-        int multiplier = Mem[0xDE];
+        int multiplier = Bout.Power;
         if (multiplier == 4 || multiplier == 8)
         {
-            Mem[0x0601] = 0;
+            O[1].Clear();
             Level.SubMode++;
         }
     }
 
     private void Spend(int picture, int x)
     {
-        Mem[0x0623] = (byte)picture;
-        Mem[0x0603] = 3;
-        byte v = Mem[Prizes + x];
+        O[3].Y = (byte)picture;
+        O[3].Show();
+        byte v = Bout.Prizes[x];
         if (v != 0) v -= 0x10;
-        Mem[Prizes + x] = v;
+        Bout.Prizes[x] = v;
         QueueCounters();
     }
 
     /// <summary>The turn timer: every 64 ticks the countdown picture changes; at the end the turn is lost.</summary>
     private void CountDown()
     {
-        Mem[Ticks]--;
-        if ((Mem[Ticks] & 0x3F) != 0) return;
-        Mem[0x03FF]--;
-        if ((Mem[0x03FF] & 0x80) != 0)
+        Bout.Ticks--;
+        if ((Bout.Ticks & 0x3F) != 0) return;
+        Bout.Countdown--;
+        if ((Bout.Countdown & 0x80) != 0)
         {
             Level.SubMode = 0x3B;
             return;
         }
-        int x = Mem[0x03FF] << 2 & 0xFF;
-        Mem[0x03F7] = Bank5(0xB768 + x);
-        Mem[0x03F8] = Bank5(0xB769 + x);
-        Mem[0x03FD] = Bank5(0xB76A + x);
-        Mem[0x03FE] = Bank5(0xB76B + x);
+        var tiles = Cards.Countdown[Bout.Countdown];
+        Bout.CountdownTiles[1] = tiles[0];
+        Bout.CountdownTiles[2] = tiles[1];
+        Bout.CountdownTiles[4] = tiles[2];
+        Bout.CountdownTiles[5] = tiles[3];
         Job(0x0A);
     }
 
     /// <summary>The held Select button slides the figure right, otherwise left; its position decides the cursor sprite's state bits.</summary>
     private void MoveSelection()
     {
-        if ((Mem[0x67] & 0x20) != 0) SlideRight();
+        if ((Scenes.Held & Buttons.Select) != 0) SlideRight();
         else SlideLeft();
-        Mem[0x0601] = (byte)(Mem[0x62] == 0x10 ? Mem[0x0601] | 2 : Mem[0x0601] & 1);
+        O[1].ClassicFlags = (byte)(Level.FineX == 0x10 ? O[1].ClassicFlags | 2 : O[1].ClassicFlags & 1);
     }
 
     private void TakeCard()
     {
         Snd(0x1F);
-        int y = (Mem[Cursor] - 1) & 0xFF;
-        Mem[ChosenCell] = (byte)y;
-        byte a = Mem[Prizes + y];
-        Mem[ChosenCard] = a;
-        Mem[ValueA] = Bank5(0xBE6D + a);
-        Mem[Prizes + y] = 0;
+        int y = (Bout.Cursor - 1) & 0xFF;
+        Bout.ChosenCell = (byte)y;
+        byte a = Bout.Prizes[y];
+        Bout.ChosenCard = a;
+        Bout.ValueA = Cards.CardValues[a];
+        Bout.Prizes[y] = 0;
         DrawCard(a, 0);
         Level.SubMode++;
     }
@@ -619,8 +602,8 @@ public sealed partial class GameFlow
     /// <summary>The multiplier's scaling of the first value: 1 doubles it, 2 triples it.</summary>
     private int Scaled()
     {
-        int a = Mem[ValueA] & 0x0F;
-        int x = Mem[0xDE];
+        int a = Bout.ValueA & 0x0F;
+        int x = Bout.Power;
         int t = a;
         if (x == 1) t = a << 1 & 0xFF;
         if (x == 2) t = (a << 1 & 0xFF) + a & 0xFF;
@@ -631,58 +614,58 @@ public sealed partial class GameFlow
     private int Difference()
     {
         int t = Scaled();
-        int other = Mem[ValueB] & 0x0F;
+        int other = Bout.ValueB & 0x0F;
         return other >= t ? other - t : t - other;
     }
 
     private void Compare()
     {
-        Mem[Ticks] = 0;
-        if (Mem[0xDE] == 4)
+        Bout.Ticks = 0;
+        if (Bout.Power == 4)
         {
             Level.SubMode = 0x43;
             return;
         }
-        Mem[0x060F] = 3;
-        Mem[0x061F] = 0x80;
-        Mem[0x062F] = 0xA8;
-        Mem[0x063F] = 0xB0;
-        Mem[0x064F] = 0;
+        O[15].Show();
+        O[15].X = 0x80;
+        O[15].Y = 0xA8;
+        O[15].Frame = 0xB0;
+        O[15].Script = 0;
         int t = Scaled();
-        int other = Mem[ValueB] & 0x0F;
+        int other = Bout.ValueB & 0x0F;
         int v = 0;
         if (other != t) v = other < t ? 0x80 : 0x40;
-        Mem[Verdict] = (byte)v;
+        Bout.Verdict = (byte)v;
         if (v != 0) Snd(0x1C);
         Level.SubMode++;
     }
 
     private void SpinUp()
     {
-        Mem[0x064F]++;
-        int a = Mem[0x064F];
-        if (a == 0x10) Mem[0x063F]++;
-        if (a == 0x28) Mem[0x063F]--;
+        O[15].Script++;
+        int a = O[15].Script;
+        if (a == 0x10) O[15].Frame = (byte)(O[15].Frame + 1);
+        if (a == 0x28) O[15].Frame = (byte)(O[15].Frame - 1);
         if (a >= 0x30) Level.SubMode++;
     }
 
     private void SpinSetUp()
     {
-        if (Mem[Verdict] == 0) Mem[0x060F] = 0;
-        Mem[0x063F] = Bank5(0xB893 + Difference());
-        Mem[0x064F] = 0x0A;
+        if (Bout.Verdict == 0) O[15].Clear();
+        O[15].Frame = Cards.DifferencePictures[Difference()];
+        O[15].Script = 0x0A;
         Level.SubMode++;
     }
 
     /// <summary>The spinning object's path: slot 1 of the table moves up and down by a step count that depends on its phase.</summary>
     private void Spin()
     {
-        if ((Mem[Verdict] & 0x80) == 0) Mem[0x061F]++;
-        else Mem[0x061F]--;
-        int a = Mem[0x064F];
+        if ((Bout.Verdict & 0x80) == 0) O[15].X++;
+        else O[15].X--;
+        int a = O[15].Script;
         if (a >= 0x38)
         {
-            Mem[0x060F] = 0;
+            O[15].Clear();
             Level.SubMode++;
             return;
         }
@@ -691,37 +674,37 @@ public sealed partial class GameFlow
         {
             if (a == 0x0F)
             {
-                a = (Mem[0x062F] + 6) & 0xFF;
-                Mem[0x062F] = (byte)a;
+                a = (O[15].Y + 6) & 0xFF;
+                O[15].Y = (byte)a;
             }
-            if (a is 4 or 6 or 8 or 9 or 0x0A or 0x0B or 0x0C) Mem[0x062F]++;
+            if (a is 4 or 6 or 8 or 9 or 0x0A or 0x0B or 0x0C) O[15].Y++;
             else if (a is 0x0D or 0x0E)
             {
-                Mem[0x062F]++;
-                Mem[0x062F]++;
+                O[15].Y++;
+                O[15].Y++;
             }
         }
         else
         {
             if (a == 0x11)
             {
-                a = (Mem[0x062F] - 6) & 0xFF;
-                Mem[0x062F] = (byte)a;
+                a = (O[15].Y - 6) & 0xFF;
+                O[15].Y = (byte)a;
             }
-            if (a is 0x1C or 0x1A or 0x18 or 0x17 or 0x16 or 0x15 or 0x14) Mem[0x062F]--;
+            if (a is 0x1C or 0x1A or 0x18 or 0x17 or 0x16 or 0x15 or 0x14) O[15].Y--;
             else if (a is 0x13 or 0x12)
             {
-                Mem[0x062F]--;
-                Mem[0x062F]--;
+                O[15].Y--;
+                O[15].Y--;
             }
         }
-        Mem[0x064F]++;
-        Mem[Ticks] = 0;
+        O[15].Script++;
+        Bout.Ticks = 0;
     }
 
     private void ShowVerdict()
     {
-        int v = Mem[Verdict];
+        int v = Bout.Verdict;
         int x, y;
         if ((v & 0x80) != 0)
         {
@@ -743,31 +726,31 @@ public sealed partial class GameFlow
             x++;
             y++;
         }
-        Mem[0x063D] = (byte)y;
-        Mem[0x0630] = (byte)x;
-        Mem[Ticks]++;
-        if ((Mem[Ticks] & 0x80) != 0) Level.SubMode++;
+        O[13].Frame = (byte)y;
+        O[0].Frame = (byte)x;
+        Bout.Ticks++;
+        if ((Bout.Ticks & 0x80) != 0) Level.SubMode++;
     }
 
     private void ApplyVerdict()
     {
         Level.SubMode = 0x29;
-        int v = Mem[Verdict];
+        int v = Bout.Verdict;
         if (v == 0)
         {
-            Mem[Streak] = 0;
+            Bout.Streak = 0;
             return;
         }
         int next, sound;
         if ((v & 0x80) != 0)
         {
-            Mem[Streak] = (Mem[Streak] & 0x80) != 0 ? (byte)(Mem[Streak] + 1) : (byte)0x80;
+            Bout.Streak = (Bout.Streak & 0x80) != 0 ? (byte)(Bout.Streak + 1) : (byte)0x80;
             next = 0x2B;
             sound = 0x0D;
         }
         else
         {
-            Mem[Streak] = (Mem[Streak] & 0x40) != 0 ? (byte)(Mem[Streak] + 1) : (byte)0x40;
+            Bout.Streak = (Bout.Streak & 0x40) != 0 ? (byte)(Bout.Streak + 1) : (byte)0x40;
             next = 0x2D;
             sound = 0x0E;
         }
@@ -778,16 +761,16 @@ public sealed partial class GameFlow
     // ---- The result of a turn.
 
     /// <summary>Marks one card of the left board (rows A-C) as taken: the first value $1E found from the end of each row.</summary>
-    private void TakeFromLeft() => MarkFirst(RowA, RowB, RowC);
-    private void TakeFromRight() => MarkFirst(RowD, RowE, RowF);
+    private void TakeFromLeft() => MarkFirst(ContestState.RowA, ContestState.RowB, ContestState.RowC);
+    private void TakeFromRight() => MarkFirst(ContestState.RowD, ContestState.RowE, ContestState.RowF);
 
     private void MarkFirst(int first, int second, int third)
     {
         foreach (int row in new[] { first, second, third })
             for (int x = 7; x >= 1; x--)
-                if (Mem[row + x] == 0x1E)
+                if (Bout.Cards[row + x] == 0x1E)
                 {
-                    Mem[row + x] = 0x1F;
+                    Bout.Cards[row + x] = 0x1F;
                     return;
                 }
     }
@@ -798,9 +781,9 @@ public sealed partial class GameFlow
         do
         {
             TakeFromLeft();
-            Mem[0xED]++;
-            Mem[LeftCount]--;
-            if (Mem[LeftCount] == 0)
+            Bout.LeftTaken++;
+            Bout.LeftCount--;
+            if (Bout.LeftCount == 0)
             {
                 Job(0x25);
                 Level.SubMode = 0x31;
@@ -817,9 +800,9 @@ public sealed partial class GameFlow
         do
         {
             TakeFromRight();
-            Mem[0xEE]++;
-            Mem[RightCount]--;
-            if (Mem[RightCount] == 0)
+            Bout.RightTaken++;
+            Bout.RightCount--;
+            if (Bout.RightCount == 0)
             {
                 Job(0x26);
                 Level.SubMode = 0x34;
@@ -833,7 +816,7 @@ public sealed partial class GameFlow
     /// <summary>The message after a turn depends on how often the same side has won in a row.</summary>
     private void StreakMessage(int message)
     {
-        int s = Mem[Streak] & 3;
+        int s = Bout.Streak & 3;
         if (s >= 1) message++;
         if (s >= 2) message++;
         StartMessage(message);
@@ -843,11 +826,11 @@ public sealed partial class GameFlow
     private void NextTurn()
     {
         int y = 0x40;
-        if (Mem[0xDE] != 8)
+        if (Bout.Power != 8)
         {
             y = 0x0D;
             int x = 0;
-            while (Mem[Board + x] == 0)
+            while (Bout.Board[x] == 0)
             {
                 if (++x >= 0x10)
                 {
@@ -866,40 +849,40 @@ public sealed partial class GameFlow
         for (int x = 1; x != 0x14; x++)
         {
             if (x is 5 or 0x0A or 0x0F) continue;
-            if (Mem[Prizes + x] != 0)
+            if (Bout.Prizes[x] != 0)
             {
                 y = 0x46;
                 found = true;
                 break;
             }
         }
-        if (!found && Mem[0xED] < Mem[0xEE]) y = 0x34;
+        if (!found && Bout.LeftTaken < Bout.RightTaken) y = 0x34;
         Level.SubMode = (byte)y;
     }
 
     /// <summary>The right board is used up (or the left): the tally number is raised by the left cards that remain, the contest is decided.</summary>
     private void Finish(int y)
     {
-        int x = Mem[0x07A1];
-        if (x == 0x1E)
+        int x;
+        if (Bout.RightUntouched)
         {
-            Mem[0x0731] = 0x31;
-            Mem[0x0737] = 0x41;
+            World.TallyTiles[1] = 0x31;
+            World.TallyTiles[7] = 0x41;
         }
         else
         {
-            x = Mem[RightCount];
+            x = Bout.RightCount;
             do
             {
-                Mem[0x0732]++;
-                Mem[0x0738]++;
+                World.TallyTiles[2]++;
+                World.TallyTiles[8]++;
                 x = (x - 3) & 0xFF;
             } while ((x & 0x80) == 0);
         }
-        Mem[0xDC] |= 0x80;
-        Mem[0xD3] = 0xFF;
+        Variant |= 0x80;
+        World.WorldFlags = 0xFF;
         x = 0x10;
-        if (Mem[0x07A1] == 0x1E) x = 0x1D;
+        if (Bout.RightUntouched) x = 0x1D;
         if (y == 0) x = 0x23;
         StartMessage(x);
     }
@@ -909,9 +892,9 @@ public sealed partial class GameFlow
     {
         for (int y = 0; y != 5; y++)
         {
-            if (Mem[0x07A1] == 0x1E) break;
-            Mem[0xEE]--;
-            Mem[RightCount]++;
+            if (Bout.RightUntouched) break;
+            Bout.RightTaken--;
+            Bout.RightCount++;
             GiveBack();
         }
         Job(0x26);
@@ -920,11 +903,11 @@ public sealed partial class GameFlow
 
     private void GiveBack()
     {
-        foreach (int row in new[] { RowF, RowE, RowD })
+        foreach (int row in new[] { ContestState.RowF, ContestState.RowE, ContestState.RowD })
             for (int x = 1; x < 7; x++)
-                if (Mem[row + x] == 0x1F)
+                if (Bout.Cards[row + x] == 0x1F)
                 {
-                    Mem[row + x] = 0x1E;
+                    Bout.Cards[row + x] = 0x1E;
                     return;
                 }
     }
@@ -935,12 +918,12 @@ public sealed partial class GameFlow
     private void EndOfContest()
     {
         int x = 1, y = 0;
-        if ((Mem[0xDC] & 0x80) != 0)
+        if ((Variant & 0x80) != 0)
         {
             x = 3;
             y = 0xF0;
         }
-        else Mem[0x0320] = 1;
+        else Flow.PlayerState = 1;
         Flow.NextMode = (byte)x;
         Flow.NextSubMode = (byte)y;
         Level.Mode = GameMode.Transition;
@@ -949,7 +932,7 @@ public sealed partial class GameFlow
 
     private void LoseContest()
     {
-        Mem[0x0320] = 1;
+        Flow.PlayerState = 1;
         Level.Mode = GameMode.KnockedDown;
         Level.SubMode = 2;
         Snd(6);
@@ -973,13 +956,13 @@ public sealed partial class GameFlow
             if (a == 2) a = 8;
             if (a == 1) a = 7;
         }
-        a = (a << 1) & 0xFF;
-        int pointer = Bank5(0xBE78 + a) | Bank5(0xBE78 + a + 1) << 8;
-        Mem[0xDA] = (byte)pointer;
-        Mem[0xDB] = (byte)(pointer >> 8);
-        bool right = (Mem[Half] & 0x80) != 0;
-        int low = right ? Bank5(0xBAD6 + y) : Bank5(0xBAEB + y);
-        int high = (right ? Bank5(0xBAB0 + y) : Bank5(0xBAC5 + y)) + 0x20 & 0xFF;
+        var picture = Cards.CardPictures[a];
+        Bout.PictureLow = (byte)picture.ClassicAddress;
+        Bout.PictureHigh = (byte)(picture.ClassicAddress >> 8);
+        bool right = (Bout.Half & 0x80) != 0;
+        var cell = right ? Cards.PlayerCells[y] : Cards.RivalCells[y];
+        int low = cell.Low;
+        int high = cell.High + 0x20 & 0xFF;
         if (y != 0 && !right) high |= 4;
         int source = 0;
         for (int row = 0; row < 4; row++)
@@ -990,14 +973,14 @@ public sealed partial class GameFlow
             if (low > 0xFF) high++;
             low &= 0xFF;
             q.Add(4);
-            for (int i = 0; i < 4; i++) q.Add(Bank5(pointer + source++));
+            for (int i = 0; i < 4; i++) q.Add(picture.Tiles[source++]);
         }
         if (right && y == 0)
         {
             int tile = 0, mark = 0;
             if (q[3] != 0)
             {
-                int multiplier = Mem[0xDE];
+                int multiplier = Bout.Power;
                 int accumulator = multiplier;
                 if (multiplier == 1)
                 {
@@ -1020,9 +1003,9 @@ public sealed partial class GameFlow
         int attribute = 0x23;
         if (y != 0 && !right) attribute |= 4;
         q.Add((byte)attribute);
-        q.Add(right ? Bank5(0xBAFC + y) : Bank5(0xBB11 + y));
+        q.Add(cell.ColoursLow);
         q.Add(1);
-        q.Add(Bank5(pointer + 0x10));
+        q.Add(picture.Colours);
         Level.VideoQueue = (byte)q.Length;
     }
 }

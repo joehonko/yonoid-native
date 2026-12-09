@@ -45,7 +45,7 @@ public sealed partial class GameFlow
 
     private void ClearSceneCounters()
     {
-        for (int x = 0; x < 6; x++) Mem[0x0650 + x] = 0;
+        for (int s = 0; s < 6; s++) O[s].ScriptPos = 0;
         World.TimerTick = 0;
     }
 
@@ -59,8 +59,8 @@ public sealed partial class GameFlow
             y++;
             World.TimerTick++;
         }
-        Mem[0x0630] = (byte)x;
-        Mem[0x0631] = (byte)y;
+        O[0].Frame = x;
+        O[1].Frame = y;
         if (World.TimerTick >= 0x80) Level.SubMode++;
     }
 
@@ -73,14 +73,14 @@ public sealed partial class GameFlow
         int stop = 0x0A;
         if (playFrame) Logic.PlayFrame(Buttons.None, Buttons.None, scene: true);
         else stop = 0x80;
-        if ((Level.FrameCounter & 1) == 0) Mem[0x0610]--;
-        if (!playFrame && Mem[0x0610] == stop)
+        if ((Level.FrameCounter & 1) == 0) O[0].X--;
+        if (!playFrame && O[0].X == stop)
         {
             // (the original's branch tests the flags of the comparison: at exactly this position it runs on into the next sub-mode's code)
             Looking();
             return;
         }
-        if (Mem[0x0610] < stop) Level.SubMode++;
+        if (O[0].X < stop) Level.SubMode++;
         WalkPicture();
     }
 
@@ -90,7 +90,7 @@ public sealed partial class GameFlow
         int phase = Level.FrameCounter & 0x0C;
         if (phase == 4) x++;
         if (phase == 8) x += 2;
-        Mem[0x0630] = (byte)x;
+        O[0].Frame = x;
     }
 
     private void Looking()
@@ -99,7 +99,7 @@ public sealed partial class GameFlow
         int a = World.TimerTick;
         if (a == 0x10)
         {
-            Mem[0x0631] = 0xC9;
+            O[1].Frame = 0xC9;
             a = 0xC9;
         }
         if (a == 0x80) Level.SubMode++;
@@ -110,7 +110,7 @@ public sealed partial class GameFlow
         int x = 0xD9;
         if ((Level.FrameCounter & 3) == 0) World.TimerTick++;
         if ((Level.FrameCounter & 0x10) != 0) x++;
-        Mem[0x0630] = (byte)x;
+        O[0].Frame = x;
         if (World.TimerTick >= 0xE0) Level.SubMode++;
     }
 
@@ -126,13 +126,13 @@ public sealed partial class GameFlow
     /// <summary>Every 64 frames the counter moves on; at 3, 4 and 5 one letter of "END" is written; at 15 the game resets to the title.</summary>
     private void TypeEnd()
     {
-        if ((Level.FrameCounter & 0x3F) == 0) Mem[0x0650]++;
-        int a = Mem[0x0650];
+        if ((Level.FrameCounter & 0x3F) == 0) O[0].ScriptPos++;   // (the closing screen's counter)
+        int a = O[0].ScriptPos;
         int row = a switch { 3 => 0, 4 => 1, 5 => 2, _ => -1 };
         if (row >= 0)
         {
             var q = Logic.Video;
-            for (int i = 0; i < 5; i++) q[i] = _tables.Fixed(0xF6DC + row * 5 + i);   // a one-tile write from a ROM row
+            for (int i = 0; i < 5; i++) q[i] = Content.Scenes.EndLetters[row][i];   // a one-tile write
             return;
         }
         if (a == 0x0F)

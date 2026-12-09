@@ -24,9 +24,11 @@ using YoNoid.RomTools;
 //   ... --smooth-art                        Smoothed art on (N10, decision 0009; needs packs/generated/smooth, made by the converter).
 //   ... --sound original|clean              The sound (N10c, decision 0011): the console's, or clean in stereo.
 //   ... --widescreen N                      With --dump-play: N game pixels more on each side (0-64, decision 0003).
+//   ... --space-above                       32 px more picture above the level (N18, decision 0014).
 //   ... --wide-gameplay                     Wide gameplay on (N11, decision 0010: enemies act in the side areas; changes the original's game).
 //   ... --checkpoints                       Checkpoints on (N13, decision 0012: extra restart points; changes the original's game).
 //   ... --timer original|slow|off            The level timer (N13, decision 0012): slow = twice the time, off = no time limit.
+//   ... --lives original|5|9|infinite        How many tries a game has (N18, decision 0014; changes the original's game).
 //   ... --no-rewind                         With --dump-play: no rewind history (to measure what recording it costs).
 //   ... --pack <folder> [--pack <folder>]   Layer packs on top of the base pack (remembered; --no-packs forgets them). F10 reloads packs while playing.
 // Keys while playing: F2 no flicker, F3 overscan, F4 pause on focus loss, F5 cut sprites, F6 native/classic picture, F7 whole-frame sprites, F8 picture scale, F9 hit boxes, F10 reload packs, F11 fullscreen, F1 widescreen, F12 TV pixels 8:7, left Shift+F8 fill window, L display lock, Ctrl+S/Ctrl+L/Ctrl+1-3 save states, hold Backspace rewind. Game buttons (arrows, X, Z, Enter, right Shift) and the pad from %APPDATA%\YoNoid\controls.txt.
@@ -35,8 +37,9 @@ string? play = null, dumpPlay = null, hold = "", menuPreview = null;
 bool contest = false, classic = false, viewCheck = false, classicPicture = false, nativeCheck = false, hitBoxes = false, wholeFrames = false, noPacks = false, timing = false, noRewind = false;
 var layerPacks = new List<string>();
 SpriteColours? spriteColours = null;
-bool smoothArt = false, wideGameplay = false, checkpoints = false;
+bool smoothArt = false, spaceAbove = false, wideGameplay = false, checkpoints = false;
 YoNoid.Core.Game.TimerRule? timer = null;
+YoNoid.Core.Game.LivesRule? lives = null;
 SoundStyle? sound = null;
 int dumpWorldX = 0, playFrames = 60, startLevel = 1, pictureScale = 1, wideMargin = 0;
 int chrBank = ViewerOptions.Level1BackgroundBank;
@@ -76,9 +79,11 @@ for (int i = 0; i < args.Length; i++)
         case "--whole-frames": wholeFrames = true; break;
         case "--sprite-colours": spriteColours = Enum.Parse<SpriteColours>(args[++i], ignoreCase: true); break;
         case "--smooth-art": smoothArt = true; break;
+        case "--space-above": spaceAbove = true; break;
         case "--wide-gameplay": wideGameplay = true; break;
         case "--checkpoints": checkpoints = true; break;
         case "--timer": timer = Enum.Parse<YoNoid.Core.Game.TimerRule>(args[++i], ignoreCase: true); break;
+        case "--lives": lives = YoNoid.Core.Game.LivesRules.Parse(args[++i]) ?? throw new ArgumentException("--lives original|5|9|infinite"); break;
         case "--sound": sound = Enum.Parse<SoundStyle>(args[++i], ignoreCase: true); break;
         case "--hold": hold = args[++i]; break;
         case "--level": startLevel = int.Parse(args[++i]); break;
@@ -93,9 +98,11 @@ NesHost.Options = GameOptions.Load(classic);   // enhancement options, all off u
 NesHost.Controls = Controls.Load();   // N8 step 5: keyboard and pad bindings (defaults when the file is missing)
 if (spriteColours is { } look) NesHost.Options.SpriteColours = look;
 if (smoothArt) NesHost.Options.SmoothArt = true;
+if (spaceAbove) NesHost.Options.SpaceAbove = true;
 if (wideGameplay) NesHost.Options.WideGameplay = true;
 if (checkpoints) NesHost.Options.Checkpoints = true;
 if (timer is { } clock) NesHost.Options.Timer = clock;
+if (lives is { } tries) NesHost.Options.Lives = tries;
 if (sound is { } style) NesHost.Options.Sound = style;
 
 if (play != null || dumpPlay != null)
@@ -150,7 +157,13 @@ if (play != null || dumpPlay != null)
         setupHost.Run();
         return 0;
     }
-    static string Short(string message) => message.Length <= 200 ? message : message[..200] + "...";
+    // The screen builds the pack itself, so the source-code command the log gives ("Run: dotnet run ...") is left off it (N22).
+    static string Short(string message)
+    {
+        int run = message.IndexOf(" Run: dotnet ", StringComparison.Ordinal);
+        if (run >= 0) message = message[..run];
+        return message.Length <= 200 ? message : message[..200] + "...";
+    }
     if (wholeFrames) NesHost.Options.WholeFrameSprites = true;
     if (noRewind && dumpPlay != null) NesHost.Options.Rewind = false;   // measuring without the rewind history (never saved: --dump-play saves no options)
     PlayScene MakePlayScene(PackGraphics loaded)
@@ -163,6 +176,7 @@ if (play != null || dumpPlay != null)
     var playScene = MakePlayScene(packs);
     // From the first step, so the view lists the cells beside the screen; wide gameplay always shows the whole side areas.
     if (dumpPlay != null) playScene.RequestMargin(wideGameplay ? NativeRenderer.MaxMargin : Math.Clamp(wideMargin, 0, NativeRenderer.MaxMargin));
+    if (dumpPlay != null) playScene.RequestTop(spaceAbove ? NativeRenderer.SpaceAbove : 0);
     string Checks() => (viewCheck ? $"View check: {playScene.ViewChecked} frames, {playScene.ViewMismatches} mismatches. " : "")
         + (nativeCheck ? $"Native check: {playScene.NativeChecked} frames, {playScene.NativeMismatches} mismatches." : "");
     int Result() => (viewCheck && playScene.ViewMismatches > 0) || (nativeCheck && (pack == null || playScene.NativeMismatches > 0)) ? 1 : 0;
@@ -175,7 +189,7 @@ if (play != null || dumpPlay != null)
         if (timing)
         {
             playScene.RequestPictureScale(pictureScale);
-            timingFrame = new int[(256 + 2 * playScene.PictureMargin) * playScene.PictureScale * 240 * playScene.PictureScale];
+            timingFrame = new int[(256 + 2 * playScene.PictureMargin) * playScene.PictureScale * (240 + playScene.PictureTop) * playScene.PictureScale];
         }
         for (int f = 0; f < playFrames; f++)
         {
@@ -209,10 +223,11 @@ if (play != null || dumpPlay != null)
         playScene.RequestPictureScale(pictureScale);
         int s = playScene.PictureScale;
         int across = 256 + 2 * playScene.PictureMargin;
-        var frame = new int[across * s * 240 * s];
+        int down = 240 + playScene.PictureTop;
+        var frame = new int[across * s * down * s];
         playScene.Draw(frame);
-        if (menuPreview != null) new MenuPreview(playScene).Draw(frame, across * s, playScene.PictureMargin, s, 235, menuPreview);   // N8 step 6: the options menu over the picture
-        PngWriter.Save(dumpPlay, frame, across * s, 240 * s);
+        if (menuPreview != null) new MenuPreview(playScene).Draw(frame, across * s, playScene.PictureMargin, s, down - 5, menuPreview);   // N8 step 6: the options menu over the picture
+        PngWriter.Save(dumpPlay, frame, across * s, down * s);
         Console.WriteLine($"Wrote {dumpPlay} ({(playScene.UseNative ? "native" : "classic")} picture; {playScene.Status})");
         if (viewCheck || nativeCheck) Console.WriteLine(Checks());
         return Result();

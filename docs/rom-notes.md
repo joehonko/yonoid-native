@@ -236,3 +236,35 @@ New facts about the original found here. The classic port's verified notes are i
   endings (`title-idle.csv`, `title-demo-fade.csv`) all go straight to the title. The port keeps its
   `NotSupportedException` there (`GameFlow.Transition`), like the other unreachable code (the stun counter, mode 12,
   item `$F2`).
+
+## N19 (2026-12-08): the bytes the scene screens share with the level code
+- **Verified (code, captures): bytes used twice.** The original keeps a scene's numbers where the level code keeps
+  others; each finds what the other left. The native game hands them over (`GameFlow.HandOver`):
+  - Text box (modes level clear, contest, story): `$A8` position (blink timer), `$AC` video address, `$CE/$CF` message
+    pointer (jump speed and lock), the buffer `$0380-$039F` (slots 7-15: box top and hits).
+  - Minigame play (mode 4, from sub-mode 1): `$D0` score, `$B0` goal, `$90/$91` clock (page limits), `$75` schedule,
+    `$C8` ticks, `$A6` swing (player flags), `$CB`, `$B5`; from sub-mode 0 the clock tiles `$0359-$035B` (slots 7-9:
+    stun) and the score row's start at `$04EA` (status tiles).
+  - Contest (from sub-mode 5): half and cursor `$90/$91` (page limits), `$94/$95` streak and verdict (solid tile
+    range), `$97/$98` counts, `$9A-$9D` cards and cells (object list pointers), and further player, power, demo and
+    timer bytes: the full list is `SharedBytes` in `tests/YoNoid.Core.Tests/Classic/ClassicState.cs`.
+  - No clean start and end, so still one field: `$DC` (stand-still counter; a screen's variant; the contest's "won" in
+    bit 7), the fine scroll, the world flags, the item counter, the fade step (colour row in the minigame's intro).
+- **Verified (code): screen jobs read these scene bytes** (`PlayerLogic.ReadRam`): the minigame's score row from
+  `$04EA`, `$0356-$035B`, `$03F6-$03F8`, `$03FC-$03FE`, `$0786-$07AF`.
+- **Write-only in the ported code, so no longer kept:** `$0355` and `$03A0-$03B9` (level state saved by the
+  minigame), `$0740-$074B`, `$0353`, `$C9`. Outside the minigame `$74` and `$A1` are no longer kept either.
+- The closing box's bytes `$0570-$057D` lie in the video queue's buffer: compared only in mode 3 sub-mode 2.
+- Once the minigame's score row is full the native game stops adding to it; the original's code would write on past it.
+
+## N20 (2026-12-08): what the readable scene and sound data showed
+- **Verified (code, trial decode): the 55 sounds** (`$00-$36`, table at `$8009` in bank 6) use no command beyond the
+  classic notes' list, about 9 KB. Several share data (for example `$20`/`$21`, `$2C`/`$2D`).
+- **Verified (code): a jump may land between a note's prefix and its note** (`$9420`), so prefixes are items of their own.
+- **Verified (code): an original quirk at `$8346`:** a call right after a sweep command is not read as one; the engine
+  plays its bytes as two tones and runs on into the called stretch.
+- **Verified (code): the note length table `$B603` has 7 real entries;** the eighth reads on into code (167 units).
+- **Verified (code): the score rows' start copy** takes 18 bytes, 14 of data and 4 of what follows.
+- **Verified (code): the contest rival's cursor** runs one past his 16 cells (index 17).
+- **Checked by an 80,000-step idle run:** the title's demos stop at list positions 91, 71, 75 and 19, inside their lists.
+- Nothing in the ported code reads program banks 1, 2 and 4 at run time.

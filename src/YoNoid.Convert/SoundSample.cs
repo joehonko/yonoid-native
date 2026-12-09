@@ -40,7 +40,7 @@ public static class SoundSample
     ];
 
     /// <summary>Writes the files into <paramref name="outDir"/> and returns their paths with a loudness line each.</summary>
-    public static List<string> Write(ClassicData classic, string outDir)
+    public static List<string> Write(SoundData songs, string outDir)
     {
         Directory.CreateDirectory(outDir);
         var lines = new List<string>();
@@ -49,7 +49,7 @@ public static class SoundSample
             double reference = 0;
             foreach (var version in Versions)
             {
-                var samples = Render(classic, piece, version.Mixer());
+                var samples = Render(songs, piece, version.Mixer());
                 double rms = Math.Sqrt(samples.Average(v => (double)v * v));
                 if (reference == 0) reference = rms;
                 string path = Path.Combine(outDir, $"{piece.Name}-{version.Name}.wav");
@@ -61,9 +61,9 @@ public static class SoundSample
     }
 
     /// <summary>Interleaved stereo; the hardware version (no mixer) has its mono samples on both sides.</summary>
-    private static float[] Render(ClassicData classic, Piece piece, CleanMixer? mixer)
+    private static float[] Render(SoundData songs, Piece piece, CleanMixer? mixer)
     {
-        var engine = new SoundEngine(classic.Screen);
+        var engine = new SoundEngine(songs);
         var apu = new Apu(Rate);
         apu.Write(0x4015, 0x0F);
         apu.Write(0x4017, 0xC0);

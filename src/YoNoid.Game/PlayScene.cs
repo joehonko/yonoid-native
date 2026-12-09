@@ -80,7 +80,7 @@ public sealed class PlayScene : IScene
         var pack = nativePicture ? packs : null;
         if (pack != null)
         {
-            _native = new NativeRenderer(pack) { PictureNames = p => _content.PictureName(p) };
+            _native = new NativeRenderer(pack) { PictureNames = p => _content.PictureName(p), AutoShift = true, DrawAhead = true };
             _backgroundBase = pack;
             UseNative = true;
         }
@@ -244,8 +244,16 @@ public sealed class PlayScene : IScene
     {
         if (_native == null) return;
         _native.Margin = margin;
-        _backgroundMargin = margin;
-        _run.ViewBuilder.BackgroundMargin = margin;   // the cells beside the screen from the next step on
+        // The shifted picture (decision 0016) can look further out than the margin.
+        _backgroundMargin = margin > 0 ? BackgroundAdapter.RingReach : 0;
+        _run.ViewBuilder.BackgroundMargin = _backgroundMargin;   // the cells beside the screen from the next step on
+    }
+
+    public int PictureTop => UseNative && _native != null ? _native.TopMargin : 0;
+
+    public void RequestTop(int lines)
+    {
+        if (_native != null) _native.TopMargin = lines;
     }
 
     public int ArtScale => _native?.Graphics.ArtScale ?? 1;
@@ -280,6 +288,9 @@ public sealed class PlayScene : IScene
             SideShade = old?.SideShade ?? NativeRenderer.DefaultSideShade,
             Scale = old?.Scale ?? 1,
             Margin = old?.Margin ?? 0,
+            AutoShift = true,
+            DrawAhead = true,
+            TopMargin = old?.TopMargin ?? 0,
         };
         _backgroundBase = pack;
         _run.ViewBuilder.BackgroundBase = pack;
@@ -430,19 +441,25 @@ public sealed class PlayScene : IScene
 
     /// <summary>
     /// The hardware model renders the samples (the engine's register writes reached it at the end of each step): mixed
-    /// by the console's mix and filters on both sides, or its voices drawn by the clean mixer in stereo.
+    /// by the console's mix and filters on both sides, or its voices drawn by the clean mixer in stereo. The music and
+    /// effects volumes (N21, decision 0015) scale the voices; at 100% both the original sound is rendered as ever.
     /// </summary>
-    public void RenderAudio(Span<float> stereo, SoundStyle style)
+    public void RenderAudio(Span<float> stereo, GameOptions options)
     {
         int n = stereo.Length / 2;
-        if (style == SoundStyle.Clean)
+        bool full = options.MusicVolume == 100 && options.EffectsVolume == 100;
+        Span<float> gains = stackalloc float[VoiceTrace.Voices];
+        VoiceVolumes.Gains(_run.Flow.Audio, options.MusicVolume / 100f, options.EffectsVolume / 100f, gains);
+        if (options.Sound == SoundStyle.Clean)
         {
+            gains.CopyTo(_cleanMixer.Gain);
             _run.Apu.RenderVoices(n, _voiceTrace);
             _cleanMixer.Mix(_voiceTrace, stereo);
             return;
         }
         if (_mono.Length < n) _mono = new float[n];
-        _run.Apu.Render(_mono.AsSpan(0, n));
+        if (full) _run.Apu.Render(_mono.AsSpan(0, n));
+        else _run.Apu.Render(_mono.AsSpan(0, n), gains);
         for (int i = 0; i < n; i++) stereo[2 * i] = stereo[2 * i + 1] = _mono[i];
     }
 
@@ -498,7 +515,7 @@ public sealed class PlayScene : IScene
             else
             {
                 _native.Render(View, rgb);
-                if (ShowHitBoxes) HitBoxOverlay.Draw(View, rgb, _native.Scale, _native.Margin);
+                if (ShowHitBoxes) HitBoxOverlay.Draw(View, rgb, _native.Scale, _native.Margin, _native.TopMargin, _native.DrawnShift(View));
             }
             return;
         }

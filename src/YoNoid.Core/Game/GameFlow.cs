@@ -15,26 +15,28 @@ namespace YoNoid.Core.Game;
 /// </summary>
 public sealed partial class GameFlow
 {
-    private readonly ClassicData _tables;
+    private readonly ClassicData _classic;
 
     public PlayerLogic Logic { get; }
     public FlowState Flow { get; } = new();
+    public SceneState Scenes { get; } = new();
     public NesPpu Ppu { get; }
 
+    private GameContent Content => Logic.Content;
     private LevelState Level => Logic.Level;
     private PlayerState Player => Logic.Player;
     private ObjectSystem Objects => Logic.Objects!;
     private WorldState World => Objects.World;
     private ObjectTable O => Player.Objects;
 
-    public GameFlow(PlayerLogic logic, ClassicData tables, NesPpu ppu)
+    /// <param name="classic">The sprite layouts (the minigame asks how many sprites a frame had).</param>
+    public GameFlow(PlayerLogic logic, ClassicData classic, NesPpu ppu)
     {
         Logic = logic;
-        _tables = tables;
+        _classic = classic;
         Ppu = ppu;
-        RegisterSceneAliases();
-        Logic.ExternalRam = a => Mem[a];
-        Audio = new SoundEngine(tables.Screen);
+        Logic.Scenes = Scenes;
+        Audio = new SoundEngine(logic.Content.Sound);
         World.Audio = Audio;
     }
 
@@ -61,10 +63,11 @@ public sealed partial class GameFlow
         {
             Level.Mode = GameMode.Title;
             Level.SubMode = 0;
+            HandOver();
         }
         Logic.BeginFrame(ref held, ref pressed);
-        Mem[0x65] = (byte)pressed;
-        Mem[0x67] = (byte)held;
+        Scenes.Pressed = pressed;
+        Scenes.Held = held;
         switch (Level.Mode)
         {
             case GameMode.Title: Title(); break;
@@ -76,6 +79,7 @@ public sealed partial class GameFlow
                     if (TestContest)
                     {
                         Level.Level = (byte)test;
+                        FillTimer();   // (the level was not set up; the win's tally counts the timer)
                         Level.Mode = GameMode.Contest;
                         Level.SubMode = 0;
                         break;
@@ -104,6 +108,7 @@ public sealed partial class GameFlow
             case GameMode.Story: Story(); break;
             case GameMode.Ending: Ending(); break;
         }
+        HandOver();
         Typewriter();
         Logic.AlignObjects();
         RecordSpriteEnd();
@@ -357,7 +362,10 @@ public sealed partial class GameFlow
     private void LoseLife()
     {
         // N13 (checkpoints rule): the point is judged before the powers reset clears the camera mode.
-        bool checkpoints = Logic.Objects!.Rules.Checkpoints && (Level.CameraMode & CameraModes.Demo) == 0;
+        // N18 (lives rule): infinite lives are not counted down; the demo keeps the original's count. Judged here for the same reason.
+        bool demo = (Level.CameraMode & CameraModes.Demo) != 0;
+        bool checkpoints = Logic.Objects!.Rules.Checkpoints && !demo;
+        bool counted = Logic.Objects.Rules.Lives != LivesRule.Infinite || demo;
         if (checkpoints) RememberRestartPoint();
         ResetPowers();
         Flow.PlayerState = 0;
@@ -369,8 +377,11 @@ public sealed partial class GameFlow
         var s = World.StatusTiles;
         const int Ones = StatusBar.LivesOnes, OnesBottom = StatusBar.LivesOnesBottom;
         byte next = 2;
-        s[Ones]--;
-        s[OnesBottom]--;
+        if (counted)
+        {
+            s[Ones]--;
+            s[OnesBottom]--;
+        }
         if (s[Ones] < 0x30)
         {
             s[Ones] = 0x39;
@@ -429,10 +440,10 @@ public sealed partial class GameFlow
         Flow.DemoIndex = 1;
     }
 
-    /// <summary>The magic icon goes back to "none" (a 6-byte ROM row) and no magic is selected.</summary>
+    /// <summary>The magic icon goes back to "none" (a 6-byte row) and no magic is selected.</summary>
     private void ResetMagicIcon()
     {
-        for (int i = 0; i < 6; i++) World.MagicIcon[i] = _tables.Fixed(0xD9CA + i);
+        Content.Scenes.NoMagicIcon.CopyTo(World.MagicIcon, 0);
         World.Magic = Powers.None;
     }
 
@@ -489,19 +500,12 @@ public sealed partial class GameFlow
         var pal = Level.Palette;
         if ((Flow.PaletteNumber & 0x80) != 0)
         {
-            int table = _tables.ScreenWord(0xAA53 + (byte)(Flow.PaletteNumber << 1));
             int brightness = Flow.FadeStep << 4;
-            // The contest's last three background colours (entries 30-32) come from per-level rows (a ROM table picks the row).
-            int row = Level.Mode == GameMode.Contest ? _tables.Fixed(0xE59D + Level.Level) : 0;
+            // The contest's last three background colours (entries 30-32) are the level's rival's.
             for (int y = 1; y <= 0x20; y++)
             {
-                byte target = _tables.Screen(table + y);
-                if (Level.Mode == GameMode.Contest)
-                {
-                    if (y == 0x1E) target = _tables.Fixed(0xE5AC + row);
-                    else if (y == 0x1F) target = _tables.Fixed(0xE5B5 + row);
-                    else if (y == 0x20) target = _tables.Fixed(0xE5BE + row);
-                }
+                byte target = Content.Colours.Colour(Flow.PaletteNumber, y - 1);
+                if (Level.Mode == GameMode.Contest && y >= 0x1E) target = Rival.Colours[y - 0x1E];
                 int c = (target & 0x0F) + brightness;
                 pal[y - 1] = c >= target ? target : (byte)c;
             }
@@ -538,11 +542,7 @@ public sealed partial class GameFlow
         if ((Flow.PaletteNumber & 0x80) != 0)
             for (int i = 0; i < 0x20; i++) pal[i] = 0x0F;
         else
-        {
-            int table = _tables.ScreenWord(0xAA53 + (byte)(Flow.PaletteNumber << 1));
-            int count = _tables.Screen(table);
-            for (int y = count; y > 0; y--) pal[y - 1] = _tables.Screen(table + y);
-        }
+            for (int i = 0; i < 0x20; i++) pal[i] = Content.Colours.Colour(Flow.PaletteNumber, i);
         QueueFullPalette();
     }
 
@@ -615,8 +615,7 @@ public sealed partial class GameFlow
         Level.Bank = (byte)d.Bank;
         Ppu.Oam[0] = 0xF4;
         Level.CameraMode = (Level.CameraMode & (CameraModes.Demo | CameraModes.NoSpawning | CameraModes.Bit2 | CameraModes.Bit1)) | CameraModes.NoSpawning;
-        Player.Bumped = (byte)(d.DescriptorAddress >> 8);   // the descriptor pointer is kept in $0074/$0075; the player code reuses $0075 as a flag
-        _pointer74 = (byte)d.DescriptorAddress;
+        Player.Bumped = (byte)(d.DescriptorAddress >> 8);   // the descriptor pointer is kept in $0074/$0075; the player code reuses $0075 as a flag, all that is kept here
 
         Flow.SplitOn = 0;
         World.SecondSpriteSlot = 0;
@@ -654,9 +653,9 @@ public sealed partial class GameFlow
         {
             // The minigame's screen 2 (world flags 2): its map holds a background of $38 bytes per variant, one after
             // the other, and the feet's bounds come from a table by the variant.
-            int variant = Mem[0xDC];
+            int variant = Variant;
             _screenVariant = variant;
-            Level.SolidFrom = Level.SolidFromInAir = _tables.Fixed(0xEB53 + variant);
+            Level.SolidFrom = Level.SolidFromInAir = Content.Minigame.SolidFrom[variant];
             for (int x = variant - 1; x > 0; x--) Level.MapPointer = (Level.MapPointer + 0x38) & 0xFFFF;
         }
         else if (World.WorldFlags < 0xFE) World.WorldFlags = 0;
@@ -721,9 +720,9 @@ public sealed partial class GameFlow
 
         Player.Acceleration = 4;
         byte chr = d.Chr;
-        int set = _tables.ScreenWord(0xB099 + ((chr << 1) & 0x7F));
-        if (_tables.Screen(set) != 0xFF) Flow.SpriteChr = _tables.Screen(set);
-        if (_tables.Screen(set + 1) != 0xFF) Flow.BackgroundChr = _tables.Screen(set + 1);
+        var banks = Content.Colours.Banks[chr & 0x3F];
+        if (banks.Sprites != 0xFF) Flow.SpriteChr = banks.Sprites;
+        if (banks.Background != 0xFF) Flow.BackgroundChr = banks.Background;
         if ((chr & 0x80) != 0)
         {
             World.WorldFlags = 0x80;
@@ -755,11 +754,11 @@ public sealed partial class GameFlow
         }
         byte palette = d.PaletteNumber;
         // Screens 2 and 4 (the minigame) take their palette from a table by the variant ($00DC).
-        if (palette == 0x77) palette = _tables.Fixed(0xEB4E + Mem[0xDC]);
+        if (palette == 0x77) palette = Content.Minigame.Palettes[Variant];
         if (palette == 0x66)
         {
-            palette = _tables.Fixed(0xEB58 + (Mem[0xDC] & 0x7F));
-            if (palette == 0x97 && (Mem[0xDC] & 0x80) != 0) palette = 0x17;
+            palette = Content.Minigame.ScenePalettes[Variant & 0x7F];
+            if (palette == 0x97 && (Variant & 0x80) != 0) palette = 0x17;
         }
         if ((Level.CameraMode & CameraModes.Bit2) != 0) palette &= 0x7F;
         Flow.PaletteNumber = palette;

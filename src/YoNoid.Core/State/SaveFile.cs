@@ -20,13 +20,13 @@ public sealed record SaveLoad(GameRun? Run, InputLog? Log, SaveInfo? Info, bool 
 /// power-on and the content signature. Loading takes the state when the code's fingerprint matches; after a code update
 /// it replays the input log on a new game instead (the same content gives the same game). A save made with other
 /// content is refused: neither the state nor the inputs mean the same game there, and so is one made with other rules
-/// (decisions 0010 and 0012; version 2 records wide gameplay, version 3 also the checkpoints and the timer; older files
+/// (decisions 0010, 0012, 0014; version 2 records wide gameplay, 3 also the checkpoints and the timer, 4 the lives; older files
 /// were made with the original's other rules).
 /// </summary>
 public static class SaveFile
 {
     private const string Magic = "YONOIDSAVE";
-    private const int Version = 3;
+    private const int Version = 4;
 
     /// <param name="fingerprint">The code's fingerprint to record (tests pass an old one; normally <see cref="StateSerializer.Fingerprint"/>).</param>
     public static void Write(Stream stream, GameRun run, InputLog log, string contentSignature, DateTime? savedUtc = null, string? fingerprint = null)
@@ -42,6 +42,7 @@ public static class SaveFile
         w.Write(run.Rules.WideGameplay);
         w.Write(run.Rules.Checkpoints);   // version 3 (N13, decision 0012)
         w.Write((byte)run.Rules.Timer);
+        w.Write((byte)run.Rules.Lives);   // version 4 (N18, decision 0014)
         w.Write(run.Steps);
         w.Write((savedUtc ?? DateTime.UtcNow).ToBinary());
         w.Write(run.Where);
@@ -78,8 +79,9 @@ public static class SaveFile
         bool wide = version >= 2 && r.ReadBoolean();
         bool checkpoints = version >= 3 && r.ReadBoolean();
         var timer = version >= 3 ? (TimerRule)r.ReadByte() : TimerRule.Original;
-        if (!Enum.IsDefined(timer)) return null;
-        var rules = new GameRules(wide, checkpoints, timer);
+        var lives = version >= 4 ? (LivesRule)r.ReadByte() : LivesRule.Original;
+        if (!Enum.IsDefined(timer) || !Enum.IsDefined(lives)) return null;
+        var rules = new GameRules(wide, checkpoints, timer, lives);
         return new SaveInfo(fingerprint, signature, startLevel, startInContest, r.ReadInt64(), DateTime.FromBinary(r.ReadInt64()), r.ReadString(), rules);
     }
 

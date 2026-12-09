@@ -606,8 +606,8 @@ public sealed partial class ObjectSystem
         if (r == 0) return -1;
         int bit = 0;
         while ((r & (0x80 >> bit)) == 0) bit++;
-        World.StatusRequests &= _tables[0xE1B0 + bit];
-        byte job = _tables[0xE1B7 + bit];
+        World.StatusRequests &= (byte)~(0x80 >> bit);
+        byte job = _content.Scenes.StatusJobs[bit];
         World.StatusJobs.Add(job);
         return job;
     }

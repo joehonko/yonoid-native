@@ -70,6 +70,63 @@ public class SpriteColourGameTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
+    /// N17: Noid with his feet below the status bar's split (falling into a pit) is drawn with the layer's picture of the
+    /// play area's banks, not the status bar's: the rows of him still above the split show the same coloured pixels as
+    /// when he stands fully in the play area.
+    /// </summary>
+    [SkippableTheory]
+    [InlineData(2)] [InlineData(8)] [InlineData(14)]
+    public void Noid_below_the_split_keeps_his_layer_picture(int level)
+    {
+        var rom = NesRom.Load(Fixtures.Require(Fixtures.RomPath));
+        var baseGraphics = BasePack.Graphics(rom);
+        ColourLayer.Write(baseGraphics.Stack.Base, _dir);
+        var graphics = new PackGraphics(new PackStack(baseGraphics.Stack.Base, [AssetPack.Load(Path.Combine(_dir, "natural"))]));
+        var renderer = new NativeRenderer(graphics) { WholeFrameSprites = true };
+        var system = graphics.SystemColors.ToHashSet();
+        var run = new GameRun(TestContent.For(rom), TestContent.ClassicFor(rom), level);
+        run.ViewBuilder.BackgroundBase = graphics;
+
+        var view = run.View;
+        int f = 0;
+        for (; f < 2400; f++)
+        {
+            run.Step(StateCopyTests.Walk(run, f));
+            if (f > 300 && run.ViewBuilt && !view.Effects.PictureOff && view.Camera.SplitOn
+                && view.EntitySpan.ToArray().Any(e => e.Role == EntityRole.Player && e.Picture < 0x100 && (e.Flags & 0xF4) == 0 && e.X is > 40 and < 216)) break;
+        }
+        Assert.True(f < 2400, "no frame with Noid in the play area and the split on");
+        var noid = view.EntitySpan.ToArray().First(e => e.Role == EntityRole.Player && e.Picture < 0x100 && (e.Flags & 0xF4) == 0);
+        view.Entities[0] = noid with { Priority = 0 };
+        view.EntityCount = 1;
+        int split = YoNoid.Core.Ppu.StatusBands.FirstFixedLine(view.Camera.SplitLine);
+        Assert.True(split < 240, $"split line {view.Camera.SplitLine:x2} not modelled");
+
+        int w = renderer.PictureWidth;
+        var rgb = new int[w * renderer.PictureHeight];
+        // The coloured (layer-only) pixels of Noid's rows above the split, relative to his origin.
+        HashSet<(int, int, int)> Coloured(int y)
+        {
+            view.Entities[0].Y = (byte)y;
+            renderer.Render(view, rgb);
+            var set = new HashSet<(int, int, int)>();
+            for (int py = Math.Max(0, y - 48); py < split; py++)
+                for (int px = Math.Max(0, noid.X - 32); px < Math.Min(w, noid.X + 32); px++)
+                {
+                    int c = rgb[py * w + px] & 0xFFFFFF;
+                    if (!system.Contains(c)) set.Add((px - noid.X, py - y, c));
+                }
+            return set;
+        }
+        var above = Coloured(split - 60);
+        var below = Coloured(split + 6);
+        output.WriteLine($"level {level}: picture {noid.Picture:x2}, split {view.Camera.SplitLine:x2} (line {split}); {above.Count} coloured pixels above, {below.Count} with the feet below");
+        Assert.NotEmpty(above);
+        Assert.NotEmpty(below);
+        Assert.Subset(above, below);
+    }
+
+    /// <summary>
     /// N9 step 7: the pizza contest (replayed from a capture through the game flow) drawn with the colour layer finds every
     /// picture, and Noid's eating poses (ls10.90-9f) show the contest table's colours.
     /// </summary>

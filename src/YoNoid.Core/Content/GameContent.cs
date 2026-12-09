@@ -25,6 +25,17 @@ public sealed class GameContent
     public required GameTables Game { get; init; }
     public required PlayerData Player { get; init; }
 
+    /// <summary>The screens' and scenes' data (N20).</summary>
+    public required ScreenJobs Jobs { get; init; }
+    public required ColourData Colours { get; init; }
+    /// <summary>The text box's messages by number; null where the original has none.</summary>
+    public required MessageDef?[] Messages { get; init; }
+    public required DemoData Demos { get; init; }
+    public required SceneTables Scenes { get; init; }
+    public required ContestData Contest { get; init; }
+    public required MinigameData Minigame { get; init; }
+    public required SoundData Sound { get; init; }
+
     /// <summary>The starting-object lists (screen set-up) by list number.</summary>
     public required Dictionary<int, StartObject[]> StartObjects { get; init; }
 

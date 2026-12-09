@@ -264,8 +264,7 @@ public sealed partial class ObjectSystem
         World.StatusRequests = 0x80;
     }
 
-    // ---- The helper power-up ($00DE bit 2, item $F4; bank 3). Tables in bank 3, read at runtime.
-    private byte Bank3(int address) => _tables.InBank(3, address);
+    // ---- The helper power-up ($00DE bit 2, item $F4; bank 3).
 
     /// <summary>
     /// The helper power-up: in up to three passes a helper object (slot 3) rises from the bottom of the screen while a
@@ -321,16 +320,16 @@ public sealed partial class ObjectSystem
     }
 
     /// <summary>
-    /// One row of the helper's column, one tile row up from the last: 4 tiles from a bank 3 table (the second pass
+    /// One row of the helper's column, one tile row up from the last: 4 tiles from a table (the second pass
     /// uses other tiles for rows 2-3), written at the start of the video queue without counting them, as the original
     /// does.
     /// </summary>
     private void HelperRow(int row)
     {
         if (World.PowerTime == 2 && row is 2 or 3) row += 2;
-        int at = 0xB1F2 + Bank3(0xB1EA + row);
+        var tiles = _content.Scenes.HelperRows[row & 7];
         _player.SurfacePush -= 0x20;
-        Span<byte> entry = [0x26, _player.SurfacePush, 4, Bank3(at), Bank3(at + 1), Bank3(at + 2), Bank3(at + 3), 0];
+        Span<byte> entry = [0x26, _player.SurfacePush, 4, tiles[0], tiles[1], tiles[2], tiles[3], 0];
         Video!.WriteAt(0, entry);
     }
 }

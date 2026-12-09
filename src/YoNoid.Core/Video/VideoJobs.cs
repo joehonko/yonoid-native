@@ -4,51 +4,38 @@ using YoNoid.Core.Ppu;
 namespace YoNoid.Core.Video;
 
 /// <summary>
-/// The original's screen-update jobs (fixed bank code, job lists in PRG bank 6). A job is a list of entries
-/// (type, address high, address low, source); the source number picks a pointer to the data: a count, then the
-/// bytes. Type 1 copies the bytes, type 2 repeats the first byte. Sources $2E-$33 (score and timer digits) blank
-/// their leading zero digits. Data comes from the ROM or from RAM buffers (status bar, timer, palette), read through
-/// <see cref="Ram"/>. Jobs are queued during play (<see cref="Queue"/>) or written straight to video memory while the
-/// screen is off (<see cref="Draw"/>).
+/// Runs the original's screen-update jobs (fixed bank code; the jobs are content, <see cref="ScreenJobs"/>): each entry
+/// copies its source's tiles or repeats the first one. Sources $2E-$33 (score and timer digits) blank their leading
+/// zero digits. Tiles come from the content or from the game's memory rows (status bar, timer, palette), read through
+/// <paramref name="ram"/>. Jobs are queued during play (<see cref="Queue"/>) or written straight to video memory while
+/// the screen is off (<see cref="Draw"/>).
 /// </summary>
-public sealed class VideoJobs(ClassicData tables, Func<int, byte> ram)
+public sealed class VideoJobs(ScreenJobs jobs, Func<int, byte> ram)
 {
-    private const int Jobs = 0xA5F5, Sources = 0xA817;
+    private byte Count(JobSource s) => s.Memory != 0 ? ram(s.Memory) : s.Count;
 
-    private byte Read(int address) => address >= 0x8000 ? tables.Screen(address) : ram(address);
-
-    private int Word(int address) => tables.Screen(address) | tables.Screen(address + 1) << 8;
-
-    private int JobAddress(int job) => Word(Jobs + (byte)(job * 2));
-
-    private int SourceAddress(int source) => Word(Sources + (byte)(source * 2));
+    private byte Tile(JobSource s, int index) => s.Memory != 0 ? ram(s.Memory + 1 + index) : s.Tiles[index];
 
     private static bool SuppressesZeros(int source) => source is >= 0x2E and < 0x34;
 
     /// <summary>Queues a job for the next vblank (the play-time form).</summary>
     public void Queue(int job, VideoQueue queue)
     {
-        int at = JobAddress(job), y = 0;
-        while (true)
+        foreach (var w in jobs.Job(job).Writes)
         {
-            byte type = tables.Screen(at + y);
-            if (type == 0) return;
-            y++;
-            byte hi = tables.Screen(at + y++);
-            queue.Add(hi);
-            if (hi == 0x7F) continue;
-            queue.Add(tables.Screen(at + y++));
-            int source = tables.Screen(at + y++);
-            int data = SourceAddress(source);
-            byte count = Read(data);
+            queue.Add(w.High);
+            if (w.Kind == JobWriteKind.Mark) continue;
+            queue.Add(w.Low);
+            var source = jobs.Source(w.Source);
+            byte count = Count(source);
             queue.Add(count);
-            if (type == 1)
+            if (w.Kind == JobWriteKind.Copy)
             {
-                bool blanking = SuppressesZeros(source);
+                bool blanking = SuppressesZeros(w.Source);
                 byte last = 0;
-                for (int j = 1; j <= count; j++)
+                for (int j = 0; j < count; j++)
                 {
-                    byte a = Read(data + j);
+                    byte a = Tile(source, j);
                     if (blanking)
                     {
                         last = a;
@@ -59,37 +46,30 @@ public sealed class VideoJobs(ClassicData tables, Func<int, byte> ram)
                 }
                 if (blanking) queue.ReplaceLast(last);   // all zeros: the last digit stays
             }
-            else if (type == 2)
+            else
             {
-                byte value = Read(data + 1);
+                byte value = Tile(source, 0);
                 for (int j = 0; j < count; j++) queue.Add(value);
             }
-            else if (type is 3 or 4) throw new NotSupportedException("Screen job types 3 and 4 are not ported yet.");
         }
     }
 
     /// <summary>Writes a job straight to video memory (the form used while the screen is being set up).</summary>
     public void Draw(int job, NesPpu ppu)
     {
-        int at = JobAddress(job), y = 0;
-        while (true)
+        foreach (var w in jobs.Job(job).Writes)
         {
-            byte type = tables.Screen(at + y);
-            if (type == 0) return;
-            y++;
-            byte hi = tables.Screen(at + y++);
-            if ((hi & 0x7F) == 0x7F) continue;
-            int step = (hi & 0x80) != 0 ? 32 : 1;
-            int address = (hi & 0x7F) << 8 | tables.Screen(at + y++);
-            int source = tables.Screen(at + y++);
-            int data = SourceAddress(source);
-            int count = Read(data);
-            if (type == 1)
+            if (w.Kind == JobWriteKind.Mark) continue;
+            int step = (w.High & 0x80) != 0 ? 32 : 1;
+            int address = (w.High & 0x7F) << 8 | w.Low;
+            var source = jobs.Source(w.Source);
+            int count = Count(source);
+            if (w.Kind == JobWriteKind.Copy)
             {
-                bool blanking = SuppressesZeros(source);
+                bool blanking = SuppressesZeros(w.Source);
                 for (int j = 1; j <= count; j++, address += step)
                 {
-                    byte a = Read(data + j);
+                    byte a = Tile(source, j - 1);
                     if (blanking)
                     {
                         if (j == count || (a & 0x0F) != 0) blanking = false;   // the last digit is always drawn
@@ -98,9 +78,9 @@ public sealed class VideoJobs(ClassicData tables, Func<int, byte> ram)
                     ppu.Write(address, a);
                 }
             }
-            else if (type == 2)
+            else
             {
-                byte value = Read(data + 1);
+                byte value = Tile(source, 0);
                 for (int j = 0; j < count; j++, address += step) ppu.Write(address, value);
             }
         }

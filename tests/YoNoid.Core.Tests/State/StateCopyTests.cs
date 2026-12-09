@@ -14,7 +14,7 @@ namespace YoNoid.Core.Tests.State;
 
 /// <summary>
 /// N8 step 2: a copy of the running game is the game. The copy is taken at some frame, then the original and the copy
-/// run on with the same buttons; every frame the classic state (every mapped RAM byte), the console RAM, the video
+/// run on with the same buttons; every frame the classic state (every mapped RAM byte), the video
 /// memory, the sprite list, the classic picture and the sound writes must be equal, and at the end the whole object
 /// graphs too. On walks of all 14 levels (through <see cref="GameRun"/>) and on every capture replay (copies of the
 /// replayed flow, stepped like the replay steps it).
@@ -26,7 +26,7 @@ public class StateCopyTests(ITestOutputHelper output)
 
     private static readonly ClassicCell[] Cells = ClassicState.ObjectColumns(0).Concat(ClassicState.Player).Concat(ClassicState.Level)
         .Concat(ClassicState.World).Concat(ClassicState.Requests).Concat(ClassicState.Palette).Concat(ClassicState.ScrollBuffers)
-        .Concat(ClassicState.Flow).ToArray();
+        .Concat(ClassicState.Flow).Concat(ClassicState.AllScenes).ToArray();
 
     private static NesRom Rom() => NesRom.Load(Fixtures.Require(Fixtures.RomPath));
 
@@ -231,10 +231,9 @@ public class StateCopyTests(ITestOutputHelper output)
 
     private static List<string> LiveDifferences(GameFlow a, GameFlow b, bool busy)
     {
-        var ta = ClassicTarget.Of(a.Logic, a.Flow);
-        var tb = ClassicTarget.Of(b.Logic, b.Flow);
+        var ta = ClassicTarget.Of(a);
+        var tb = ClassicTarget.Of(b);
         var d = Cells.Where(c => c.Get(ta) != c.Get(tb)).Select(c => $"{c.Name} {c.Get(ta):X2}/{c.Get(tb):X2}").ToList();
-        d.AddRange(Enumerable.Range(0, 0x800).Where(i => a.Mem.Plain(i) != b.Mem.Plain(i)).Select(i => $"RAM ${i:X3}"));
         if (!a.Ppu.Nametables.AsSpan().SequenceEqual(b.Ppu.Nametables)) d.Add("nametables");
         if (!a.Ppu.Palette.AsSpan().SequenceEqual(b.Ppu.Palette)) d.Add("palette");
         if (!a.Ppu.Oam.AsSpan().SequenceEqual(b.Ppu.Oam)) d.Add("sprite list");

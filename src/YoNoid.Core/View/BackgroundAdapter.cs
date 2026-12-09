@@ -21,8 +21,11 @@ public sealed class BackgroundAdapter
     /// <summary>The base the changes are relative to; null = no base, every visible cell is a change.</summary>
     public IBackgroundBase? Base { get; set; }
 
-    /// <summary>Largest <see cref="Margin"/>: the logic keeps objects up to 64 px beside the screen (decision 0003).</summary>
+    /// <summary>Widest side area of the picture: the logic keeps objects up to 64 px beside the screen (decision 0003).</summary>
     public const int MaxMargin = 64;
+
+    /// <summary>Furthest <see cref="Margin"/> the nametable ring can fill: 96 px, less the 8 px column being written (a shifted wide picture, decision 0016).</summary>
+    public const int RingReach = 88;
 
     /// <summary>
     /// Pixels beside the screen, on each side, whose level cells are also listed (widescreen, decision 0003); 0 = the
@@ -33,7 +36,7 @@ public sealed class BackgroundAdapter
     public int Margin
     {
         get => _margin;
-        set => _margin = Math.Clamp(value, 0, MaxMargin);
+        set => _margin = Math.Clamp(value, 0, RingReach);
     }
     private int _margin;
 

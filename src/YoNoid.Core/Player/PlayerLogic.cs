@@ -14,8 +14,6 @@ namespace YoNoid.Core.Player;
 /// </summary>
 public sealed class PlayerLogic
 {
-    private readonly ClassicData? _classic;
-
     public PlayerState Player { get; }
     public LevelState Level { get; }
     public ProbeQueue Probes { get; }
@@ -66,9 +64,8 @@ public sealed class PlayerLogic
         Walk.SlopeDown = Jump.CarryDown;
         Walk.RampJump = Jump.StartJump;
         Yoyo = new Yoyo(Player, Level, Probes, content);
-        _classic = classic;
         if (classic == null) return;
-        var objects = new ObjectSystem(Player, Level, Probes, classic, content, world) { HurtPlayer = Hurt, CurrentScreen = () => CurrentScreen };
+        var objects = new ObjectSystem(Player, Level, Probes, content, world) { HurtPlayer = Hurt, CurrentScreen = () => CurrentScreen };
         Scroll = new World.ScrollEngine(Level, Video, a => CurrentScreen.Read(a));
         bool crossed = false;
         Walk.CrossedColumn += (right, fine) =>
@@ -86,7 +83,7 @@ public sealed class PlayerLogic
             objects.ShiftForScroll(right ? 0x41 : 0x42, amount);
         };
         Objects = objects;
-        Jobs = new VideoJobs(classic, ReadRam);
+        Jobs = new VideoJobs(content.Jobs, ReadRam);
         objects.QueueSpritePalette = () => Jobs.QueuePalette(Video, 0x10, 0x10);
         objects.Video = Video;
         Jump.QueueSpritePalette = () =>
@@ -118,21 +115,25 @@ public sealed class PlayerLogic
         Yoyo.Sound = objects.World.Request;
     }
 
-    /// <summary>Any other RAM byte a screen job reads (the scene screens' working RAM); set by the game flow.</summary>
-    public Func<int, byte>? ExternalRam { get; set; }
+    /// <summary>The scene screens' state: some screen jobs draw from its rows; set by the game flow.</summary>
+    public Game.SceneState? Scenes { get; set; }
 
-    /// <summary>The RAM buffers the screen jobs read (status bar, timer, magic icon, palette).</summary>
+    /// <summary>The RAM buffers the screen jobs read (status bar, timer, magic icon, palette, the scenes' rows).</summary>
     public byte ReadRam(int address)
     {
         var w = Objects!.World;
         return address switch
         {
+            >= Game.MoleGame.ScoreRowAt and < Game.MoleGame.ScoreRowAt + Game.MoleGame.ScoreCells + 1 when Scenes is { Moles.HasTiles: true } => Scenes.Moles.ScoreRow[address - Game.MoleGame.ScoreRowAt],
+            >= 0x0356 and < 0x035C when Scenes != null => Scenes.Moles.ClockTiles[address - 0x0356],
+            >= 0x03F6 and <= 0x03F8 when Scenes != null => Scenes.Contest.CountdownTiles[address - 0x03F6],
+            >= 0x03FC and <= 0x03FE when Scenes != null => Scenes.Contest.CountdownTiles[address - 0x03FC + 3],
+            >= 0x0786 and < 0x07B0 when Scenes != null => Scenes.Contest.Cards[address - 0x0786],
             >= WorldState.StatusTilesAt and < WorldState.StatusTilesAt + 0x40 => w.StatusTiles[address - WorldState.StatusTilesAt],
             >= 0x07D0 and <= 0x07D8 => w.TimerTiles[address - 0x07D0],
             >= 0x03F0 and <= 0x03F5 => w.MagicIcon[address - 0x03F0],
             >= 0x0180 and < 0x01C0 => Level.Palette[address - 0x0180],
             >= 0x0730 and < 0x073C => w.TallyTiles[address - 0x0730],
-            _ when ExternalRam != null => ExternalRam(address),
             _ => throw new NotSupportedException($"Screen job source ${address:X4} is not modelled yet."),
         };
     }
@@ -295,7 +296,7 @@ public sealed class PlayerLogic
     /// The level-specific tile routine (fixed bank, rom-notes.md "Milestone 6 research"), run before the probe queue is
     /// cleared, so it sees last frame's feet probes. The counter $00DC is cleared while magic $80 or $20 runs. Level 11
     /// only counts frames. Level 2 counts frames standing still on the ground; on a cracked tile ($AC-$AF) after 8
-    /// frames, or a sinking tile ($B0-$B3) after 40, the 4-tile-wide block above and at the feet is redrawn from a ROM
+    /// frames, or a sinking tile ($B0-$B3) after 40, the 4-tile-wide block above and at the feet is redrawn from a
     /// pattern (the queue is rewritten from its start), which also changes what collision reads.
     /// </summary>
     private void TileRoutine()
@@ -330,8 +331,7 @@ public sealed class PlayerLogic
     }
 
     /// <summary>
-    /// Level 2's tile change at a feet probe's address: one row up, aligned to 4 tiles. The pattern (4 tiles per row,
-    /// rows down to a $FF end mark) depends on the half of the nametable page, so rows never cross into the next page.
+    /// Level 2's tile change at a feet probe's address: one row up, aligned to 4 tiles. The pattern (4 tiles per row) depends on the half of the nametable page, so rows never cross into the next page.
     /// One sinking pattern also sets an attribute byte.
     /// </summary>
     private void ChangeTiles(int slot, bool sinking)
@@ -346,18 +346,16 @@ public sealed class PlayerLogic
         }
         else if (hi is 0x22 or 0x26) pattern = sinking ? 3 : 0;
 
-        var t = _classic!;
-        int at = t.Fixed(0xDF2F + pattern * 2) | t.Fixed(0xDF30 + pattern * 2) << 8;
+        var tiles = Content.Scenes.ChangedBlocks[pattern];
         Video.Clear();
-        int y = 0;
-        do
+        for (int y = 0; y < tiles.Length; y += 4)
         {
             Video.Add(hi);
             Video.Add(lo);
             lo += 0x20;
             Video.Add(4);
-            for (int i = 0; i < 4; i++) Video.Add(t.Fixed(at + y++));
-        } while (t.Fixed(at + y) != 0xFF);
+            for (int i = 0; i < 4; i++) Video.Add(tiles[y + i]);
+        }
         if (pattern == 4)
         {
             byte first = Video.Bytes[1];

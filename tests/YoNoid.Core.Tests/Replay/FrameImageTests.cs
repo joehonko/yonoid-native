@@ -56,7 +56,7 @@ public class FrameImageTests(ITestOutputHelper output)
         var rom = LoadRom();
         var bank0 = new PrgView(rom, 0);
         var pack = Export(rom);
-        var builder = new SpriteListBuilder(TestContent.ClassicFor(rom).Bank(0));
+        var builder = new SpriteListBuilder(TestContent.ClassicFor(rom).SpriteLayouts);
 
         // Sprite palette entry v (1-15) gets its own system colour, so every pixel value can be told apart on screen.
         var system = new int[64];
