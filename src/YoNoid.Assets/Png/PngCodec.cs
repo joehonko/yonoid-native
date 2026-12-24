@@ -7,6 +7,7 @@ namespace YoNoid.Assets.Png;
 /// PNG reader and writer for what packs need. Writes 8-bit indexed (PLTE + tRNS) or 8-bit RGBA, filter 0. Reads
 /// indexed images of 1, 2, 4 or 8 bits and 8-bit RGB / RGBA, with all five row filters, tRNS for indexed, and tEXt;
 /// anything else (16-bit, greyscale, interlaced) is refused with a message, as art tools can be told to export plainly.
+/// A damaged file always gives a <see cref="FormatException"/> (or <see cref="NotSupportedException"/>), which the callers report.
 /// </summary>
 public static class PngCodec
 {
@@ -87,7 +88,7 @@ public static class PngCodec
         while (pos + 12 <= data.Length && !seenEnd)
         {
             int length = ReadBigEndian(data, pos);
-            if (length < 0 || pos + 12 + length > data.Length) throw new FormatException("PNG chunk runs past the end of the file.");
+            if (length < 0 || length > data.Length - pos - 12) throw new FormatException("PNG chunk runs past the end of the file.");
             string type = Encoding.ASCII.GetString(data.Slice(pos + 4, 4));
             var body = data.Slice(pos + 8, length);
             uint expected = (uint)ReadBigEndian(data, pos + 8 + length);
@@ -136,7 +137,13 @@ public static class PngCodec
         if (colorType == 3 ? bitDepth is not (1 or 2 or 4 or 8) : bitDepth != 8)
             throw new NotSupportedException($"PNG bit depth {bitDepth} is not supported for colour type {colorType}.");
         int bitsPerPixel = channels * bitDepth;
-        int stride = (width * bitsPerPixel + 7) / 8;
+        // The size comes from the file: more than the image data can unpack to (deflate gives at most 1032 to 1) is refused
+        // before anything of that size is made.
+        if ((long)width * height > Array.MaxLength) throw new FormatException($"PNG size {width}x{height} is too large.");
+        long rowBytes = ((long)width * bitsPerPixel + 7) / 8, rawBytes = height * (1 + rowBytes);
+        if (rawBytes > (idat.Length + 1) * 1032) throw new FormatException("PNG image data ends early.");
+        if (rawBytes > Array.MaxLength) throw new FormatException($"PNG size {width}x{height} is too large.");
+        int stride = (int)rowBytes;
         int bpp = Math.Max(1, bitsPerPixel / 8);
 
         idat.Position = 0;
@@ -146,7 +153,9 @@ public static class PngCodec
             int read = 0;
             while (read < raw.Length)
             {
-                int n = z.Read(raw, read, raw.Length - read);
+                int n;
+                try { n = z.Read(raw, read, raw.Length - read); }
+                catch (InvalidDataException e) { throw new FormatException("PNG image data is damaged.", e); }
                 if (n == 0) throw new FormatException("PNG image data ends early.");
                 read += n;
             }
@@ -179,6 +188,7 @@ public static class PngCodec
         if (colorType == 3)
         {
             if (palette == null) throw new FormatException("Indexed PNG has no palette.");
+            if (palette.Length is < 1 or > 256) throw new FormatException($"PNG palette has {palette.Length} entries.");
             if (transparency != null)
                 for (int i = 0; i < Math.Min(transparency.Length, palette.Length); i++)
                     palette[i] = (palette[i] & 0x00FFFFFF) | (transparency[i] << 24);
@@ -188,6 +198,7 @@ public static class PngCodec
                 {
                     int bit = x * bitDepth;
                     int v = (rows[y * stride + bit / 8] >> (8 - bitDepth - bit % 8)) & ((1 << bitDepth) - 1);
+                    if (v >= palette.Length) throw new FormatException($"PNG pixel ({x}, {y}) uses colour {v} of a palette of {palette.Length}.");
                     indices[y * width + x] = (byte)v;
                 }
             image = PngImage.CreateIndexed(width, height, indices, palette);
