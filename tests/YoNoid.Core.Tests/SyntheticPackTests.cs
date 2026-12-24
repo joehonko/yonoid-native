@@ -60,6 +60,33 @@ public sealed class SyntheticPackTests : IDisposable
     }
 
     [Theory]
+    [InlineData("start:\nspeed 3\nmove 8\ngoto start\n", true)]
+    [InlineData("wait 10\nvanish\n", true)]
+    [InlineData("speed 3\nturn\n", false)]
+    [InlineData("speed 3\nmove 8\n", false)]
+    [InlineData("", false)]
+    public void A_layers_script_must_not_run_past_its_end(string text, bool good)
+    {
+        var b = new PackBuilder("test", null) { IsLayer = true };
+        b.Add("content/scripts/new.txt", System.Text.Encoding.UTF8.GetBytes(text));
+        b.Add(ContentAdditions.File, """{ "scripts": [ { "name": "new", "file": "content/scripts/new.txt" } ] }"""u8.ToArray());
+        b.Write(Layer);
+        var problems = PackValidator.Validate(AssetPack.Load(Layer), new PackStack(AssetPack.Load(Base)));
+        if (good) Assert.Empty(problems);
+        else Assert.Contains("past its end", Assert.Single(problems).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The committed sample layer goes onto the made-up base (its level placement aside, which needs the level's map).</summary>
+    [Fact]
+    public void The_sample_enemys_script_is_whole()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "YoNoid.slnx"))) dir = Path.GetDirectoryName(dir);
+        string text = File.ReadAllText(Path.Combine(dir!, "packs", "samples", "new-enemy", "content", "scripts", "hopper.txt"));
+        Assert.Equal(-1, YoNoid.Core.Content.ScriptText.RunsOff(YoNoid.Core.Content.ScriptText.Assemble(text)));
+    }
+
+    [Theory]
     [InlineData("manifest.json")]
     [InlineData("palettes.json")]
     [InlineData("frames.json")]

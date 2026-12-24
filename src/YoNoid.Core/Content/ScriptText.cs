@@ -63,6 +63,22 @@ public static class ScriptText
         return starts;
     }
 
+    /// <summary>
+    /// The position of a command from which a run goes on past the script's last byte (its arguments or the command after it
+    /// are missing), or -1. The game would read beyond the script there.
+    /// </summary>
+    public static int RunsOff(byte[] bytes)
+    {
+        if (bytes.Length == 0) return 0;
+        foreach (int y in CommandStarts(bytes))
+        {
+            int next = y + Length(bytes[y]);
+            if (next > bytes.Length || (next == bytes.Length && !EndsRun(bytes[y]))) return y;
+            if (bytes[y] == 0x48 && (byte)(bytes[y + 1] + y + 1) >= bytes.Length) return y;
+        }
+        return -1;
+    }
+
     public static string Disassemble(byte[] bytes)
     {
         var starts = CommandStarts(bytes);
