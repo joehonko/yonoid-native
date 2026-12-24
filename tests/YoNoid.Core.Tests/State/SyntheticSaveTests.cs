@@ -65,6 +65,23 @@ public class SyntheticSaveTests
         Assert.Null(Load(good[..^1]).Run);
     }
 
+    /// <summary>Only the game's own methods and types belong in a state.</summary>
+    [Fact]
+    public void A_state_with_a_delegate_or_object_from_elsewhere_is_not_read()
+    {
+        var (run, log) = Played();
+        Assert.False(Load(Saved(run, log)).Replayed);
+        run.Logic.Objects!.QueueSpritePalette = Elsewhere;
+        _calls = 0;
+        var load = Load(Saved(run, log));
+        Assert.True(load.Replayed);   // the state was refused, the input log is as good as ever
+        load.Run!.Logic.Objects!.QueueSpritePalette!();
+        Assert.Equal(0, _calls);
+    }
+
+    private static int _calls;
+    private static void Elsewhere() => _calls++;
+
     /// <summary>A file from before the check at the end (version 4), its start level damaged: refused, although the replay of its input log breaks.</summary>
     [Fact]
     public void An_older_damaged_save_never_throws()
