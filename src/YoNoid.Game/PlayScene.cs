@@ -116,6 +116,9 @@ public sealed class PlayScene : IScene
         return notice;
     }
 
+    /// <summary>After a load or a rewind: the checkpoint the run came with is no news (its notice would replace the window's own, and a return restart the sound).</summary>
+    private void SeeCheckpoint() => (_seenCheckpoint, _seenReturns) = (_run.Checkpoint, _run.CheckpointReturns);
+
     /// <summary>N13 step 7: a level of the game (1-14) is being played, not the demo.</summary>
     int? IScene.PlayingLevel => _logic.Level.IsPlaying && (_logic.Level.CameraMode & CameraModes.Demo) == 0 && _logic.Level.Level is >= 1 and <= 14
         ? _logic.Level.Level : null;
@@ -174,6 +177,7 @@ public sealed class PlayScene : IScene
         if (!_rewinding) return false;
         _rewinding = false;
         if (_rewind != null) Adopt(_rewind.Settle(_run, _log));   // the frames shown while rewinding drew no sound: rebuilt with it
+        SeeCheckpoint();
         _native?.ResetAnimationTimers();
         return true;
     }
@@ -401,6 +405,7 @@ public sealed class PlayScene : IScene
         Adopt(run);
         _log = load.Log!;
         StartHistory();
+        SeeCheckpoint();
         _rewinding = false;
         _native?.ResetAnimationTimers();
         _justLoaded = true;
