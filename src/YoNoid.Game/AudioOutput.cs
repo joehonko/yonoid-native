@@ -81,7 +81,8 @@ public sealed class AudioOutput : IDisposable
         {
             var lines = File.ReadAllLines(_optionsPath);
             Muted = lines[0] == "muted";
-            Volume = Math.Clamp(float.Parse(lines[1], System.Globalization.CultureInfo.InvariantCulture), 0f, 1f);
+            float volume = float.Parse(lines[1], System.Globalization.CultureInfo.InvariantCulture);
+            if (!float.IsNaN(volume)) Volume = Math.Clamp(volume, 0f, 1f);   // ("NaN" is a number to Parse and stays one through Clamp and the volume keys: silence for good)
         }
         catch (Exception) { }
     }
