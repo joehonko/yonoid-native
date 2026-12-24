@@ -40,7 +40,7 @@ public sealed class FramePacer
     {
         double gap = double.IsNaN(_last) ? 0 : Math.Clamp(now - _last, 0, MaxGap);
         _last = now;
-        Measure(gap);
+        Measure(gap, vsync);
         int perStep = Enabled && vsync ? LockFor(RefreshSeconds) : 0;
         if (perStep != RefreshesPerStep)
         {
@@ -80,9 +80,11 @@ public sealed class FramePacer
         return 0;
     }
 
-    private void Measure(double gap)
+    private void Measure(double gap, bool vsync)
     {
-        if (gap is < 0.002 or > 0.1) return;   // the first update, a stall, or no vsync at all
+        // The first update, a stall, or vsync switched off. With vsync on such short gaps count: the system no longer makes
+        // the window wait (it is hidden, or the driver overrides it), and holding on to the old rate would stop the game.
+        if (gap <= 0 || gap > 0.1 || (gap < 0.002 && !vsync)) return;
         _gaps[_gapNext] = gap;
         _gapNext = (_gapNext + 1) % Samples;
         if (_gapCount < Samples) _gapCount++;

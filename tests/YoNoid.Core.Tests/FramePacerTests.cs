@@ -72,6 +72,22 @@ public class FramePacerTests
         Assert.Equal(1, pacer.Advance(t += 1 / 60.0, true));
     }
 
+    /// <summary>A driver or a hidden window can let every refresh through at once although vsync is on: the game goes on by the clock.</summary>
+    [Fact]
+    public void A_locked_game_goes_on_when_the_screen_stops_being_waited_for()
+    {
+        var pacer = new FramePacer();
+        double t = 0;
+        for (int i = 0; i < 300; i++) pacer.Advance(t = i / 60.0, true);
+        Assert.True(pacer.Locked);
+        int steps = 0;
+        for (int i = 0; i < 10000; i++) steps += pacer.Advance(t += 0.001, true);   // 10 s
+        Assert.False(pacer.Locked);
+        Assert.InRange(steps, 590, 602);
+        for (int i = 0; i < 300; i++) pacer.Advance(t += 1 / 60.0, true);
+        Assert.True(pacer.Locked);   // and locks again with the screen
+    }
+
     [Fact]
     public void Switching_the_option_off_returns_to_the_clock()
     {
