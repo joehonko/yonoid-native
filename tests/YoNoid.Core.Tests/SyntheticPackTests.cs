@@ -22,7 +22,7 @@ public sealed class SyntheticPackTests : IDisposable
         var pack = AssetPack.Load(Base);
         Assert.Empty(PackValidator.Validate(pack));
         var content = ContentFiles.Load(new PackStack(pack));
-        Assert.Equal(0x100, content.Kinds.Length);
+        Assert.Equal(0xBE, content.Kinds.Length);
     }
 
     [Fact]
@@ -41,4 +41,40 @@ public sealed class SyntheticPackTests : IDisposable
         Assert.Empty(PackValidator.Validate(layer, stack));
         Assert.Equal(2, new PackGraphics(new PackStack(stack.Base, [layer])).ArtScale);
     }
+
+    [Theory]
+    [InlineData("frames.json", """{ "layouts": null }""")]
+    [InlineData("frames.json", """{ "frames": { "fx.17": null } }""")]
+    [InlineData("animations.json", """{ "animations": { "fx.17": { "frames": null } } }""")]
+    [InlineData("backgrounds.json", """{ "levels": { "1": null } }""")]
+    [InlineData("content/additions.json", """{ "scripts": [ null ] }""")]
+    [InlineData("content/kinds.json", "[ null ]")]
+    [InlineData("content/contest.json", """{ "rivalOfLevel": [] }""")]
+    public void Layer_data_of_the_wrong_shape_is_an_error_not_a_crash(string file, string text)
+    {
+        var b = new PackBuilder("test", null) { IsLayer = true };
+        b.Add(file, System.Text.Encoding.UTF8.GetBytes(text));
+        b.Write(Layer);
+        var problems = PackValidator.Validate(AssetPack.Load(Layer), new PackStack(AssetPack.Load(Base)));
+        Assert.Contains(problems, p => p.Severity == ProblemSeverity.Error);
+    }
+
+    [Theory]
+    [InlineData("manifest.json")]
+    [InlineData("palettes.json")]
+    [InlineData("frames.json")]
+    public void A_pack_file_holding_only_null_is_refused(string file)
+    {
+        File.WriteAllText(Path.Combine(Base, file), "null");
+        Assert.Throws<FormatException>(() => AssetPack.Load(Base));
+    }
+
+    [Theory]
+    [InlineData("""{"width":1,"height":1,"tilesets":[{"firstgid":1}],"layers":[{"type":"tilelayer","data":[2147483649]}]}""", "flipped")]
+    [InlineData("""{"width":1,"height":1,"tilesets":[{"firstgid":1}],"layers":[{"type":"tilelayer","encoding":"base64","data":"AAAA"}]}""", "CSV")]
+    [InlineData("""{"width":1,"height":1,"tilesets":[],"layers":[{"type":"tilelayer","data":[1]}]}""", "form")]
+    [InlineData("""{"height":1,"layers":[]}""", "form")]
+    [InlineData("[]", "form")]
+    public void Tiled_maps_saved_with_other_settings_give_a_message(string json, string expected) =>
+        Assert.Contains(expected, Assert.Throws<FormatException>(() => TiledMap.Read(json)).Message, StringComparison.Ordinal);
 }

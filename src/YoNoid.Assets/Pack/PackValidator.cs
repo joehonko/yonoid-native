@@ -13,10 +13,21 @@ public static class PackValidator
     /// <summary>
     /// Checks one pack. For a layer, <paramref name="below"/> is the stack it sits on (base and lower layers): frames that
     /// replace a picture no pack below knows are reported as warnings. Without it those checks are skipped for layers.
+    /// Never throws for a pack's content: data of the wrong shape (a null where a list belongs, a name for a number) is an error too.
     /// </summary>
     public static List<PackProblem> Validate(AssetPack pack, PackStack? below = null)
     {
         var problems = new List<PackProblem>();
+        try { Check(pack, below, problems); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            problems.Add(new PackProblem(ProblemSeverity.Error, $"the pack's data is not valid ({e.GetType().Name}: {e.Message})"));
+        }
+        return problems;
+    }
+
+    private static void Check(AssetPack pack, PackStack? below, List<PackProblem> problems)
+    {
         void Error(string m) => problems.Add(new PackProblem(ProblemSeverity.Error, m));
         void Warn(string m) => problems.Add(new PackProblem(ProblemSeverity.Warning, m));
 
@@ -102,7 +113,6 @@ public static class PackValidator
         foreach (int level in pack.LevelNumbers) ValidateLevel(pack, level, problems);
         foreach (int screen in pack.ScreenNumbers) ValidateScreen(pack, screen, problems);
         ValidateContent(pack, below, problems);
-        return problems;
     }
 
     /// <summary>Game content (decision 0007): when the pack holds content files, the stack with it on top must load (scripts assemble, JSON reads).</summary>

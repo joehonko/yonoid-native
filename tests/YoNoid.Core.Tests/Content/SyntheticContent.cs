@@ -49,13 +49,13 @@ public static class SyntheticContent
     public static GameContent Create()
     {
         byte[] any = Fill(0x100, 0x20);
-        var kinds = Enumerable.Range(0, 0x100).Select(i => new KindDef
+        var kinds = Enumerable.Range(0, 0xBE).Select(i => new KindDef
         {
             Id = i, StartScript = 1 + i % 3, DefeatScript = 4, Score = 5, Picture = 0x30, Animation = 8,
             Toughness = (byte)(i % 4 == 0 ? 0xFE : 2), HalfWidth = 8, Height = 16, TopHalfWidth = 8, Properties = 4,
         }).ToArray();
         string[] texts = ["restart", "speed 8\nhead-player\nmove 16\nrestart", "l0:\nwait 20\nturn\ngoto l0", "speed 4\ndir 6\nmove 30\nrestart", "wait 10\nvanish"];
-        var scripts = Enumerable.Range(0, 0x100).Select(i => (ScriptDef?)new ScriptDef { Id = i, Bytes = ScriptText.Assemble(texts[i < 5 ? i : 0]) }).ToArray();
+        var scripts = Enumerable.Range(0, 0x100).Select(i => i < 0x60 ? new ScriptDef { Id = i, Bytes = ScriptText.Assemble(texts[i < 5 ? i : 0]) } : null).ToArray();
         var paths = Enumerable.Range(0, 0x80).Select(i => (PathDef?)new PathDef { Id = i, Bytes = [1, 0xFF, 40, 0xFD], ClassicAddress = 0x9001 }).ToArray();
         var song = SongText.Read("s00", "sound $00\n  track pulse1 plain quiet\nsound $20\n  track pulse1 notes tune\n  track triangle notes tune\n"
             + "\nat $9000 room 40\nquiet:\n  bytes $FF\ntune:\n  voice 6 $34 0 $00\n  o3 c x4 e x4 g x8 rest x4\n  repeat forever tune\n");
@@ -101,7 +101,7 @@ public static class SyntheticContent
                 RivalOfLevel = new byte[15], Rivals = [new ContestRival([1, 2, 3], 0x20, 1)], CardsRemoved = Fill(15, 2), BoardRow = [6, .. Fill(6, 0x1E)],
                 DealOfLevel = new byte[15], Deals = Rows(16, 16, 2), PlayerCards = Rows(4, 20, 3), CardValues = [0, 1, 2, 3, 4, 5, 6, 0, 0, 0, 0],
                 CardPictures = Enumerable.Range(0, 12).Select(i => new CardPicture(0xA000 + i, new byte[16], 0)).ToArray(),
-                PlayerCells = Enumerable.Range(0, 21).Select(i => new ContestCell(1, 0, 0xC0, (byte)(0x10 + 32 * ((i + 4) % 5)), (byte)(0x24 + 32 * ((i + 4) / 5 % 4)))).ToArray(),
+                PlayerCells = Enumerable.Range(0, 21).Select(i => new ContestCell(1, 0, 0xC0, (byte)(0x10 + 32 * ((i + 4) % 5)), (byte)(0x24 + 32 * ((i + 19) / 5 % 4)))).ToArray(),
                 RivalCells = Enumerable.Range(0, 18).Select(_ => new ContestCell(1, 0, 0xC0, 0x20, 0x30)).ToArray(),
                 CounterWrites = [0xA1, 0, 2, 0x10, 0xFE, 0xA1, 1, 2, 0x10, 0xFF], Countdown = Rows(9, 4), DifferencePictures = Fill(20, 0x20),
             },

@@ -128,7 +128,7 @@ public sealed class AssetPack
         }
         try
         {
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), PackJson.Options);
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), PackJson.Options) ?? throw new FormatException($"{name} is empty.");
         }
         catch (JsonException e)
         {
