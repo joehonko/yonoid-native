@@ -87,6 +87,19 @@ public sealed class SyntheticPackTests : IDisposable
     }
 
     [Theory]
+    [InlineData("a:\n  repeat forever a\n")]
+    [InlineData("a:\n  call a\n  end\n")]
+    public void A_song_that_never_plays_a_note_ends_instead_of_hanging(string track)
+    {
+        var song = YoNoid.Core.Content.SongText.Read("s", "sound $20\n  track pulse1 notes a\nat $9000 room 20\n" + track);
+        var engine = new YoNoid.Core.Audio.SoundEngine(new YoNoid.Core.Content.SoundData(new int[12], [song]));
+        engine.Request(0x20);
+        Assert.Equal(0x20, engine.SoundOn(0));
+        engine.Update();
+        Assert.Equal(0, engine.SoundOn(0));
+    }
+
+    [Theory]
     [InlineData("manifest.json")]
     [InlineData("palettes.json")]
     [InlineData("frames.json")]

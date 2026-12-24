@@ -147,10 +147,18 @@ public sealed class SoundEngine(SoundData songs)
         }
     }
 
+    /// <summary>More calls and repeats than this in one frame without a note between them never end (the original would hang; none of its songs does it).</summary>
+    private const int MaxJumps = 1000;
+
     private void RunSlot(int x)
     {
-        while (true)
+        for (int jumps = 0; ; jumps++)
         {
+            if (jumps > MaxJumps)
+            {
+                StopChannel(x);
+                return;
+            }
             int y = 0;
             _stream = Ram[x + PtrLo] | Ram[x + PtrLo + 1] << 8;
             if (--Ram[x + Duration] != 0)
