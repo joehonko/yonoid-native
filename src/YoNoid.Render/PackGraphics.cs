@@ -60,7 +60,7 @@ public sealed class PackGraphics : IBackgroundBase
     /// <summary>The largest scale of any layer's art (frame images and CHR sheets); 1 with the base pack alone.</summary>
     public int ArtScale => _artScale ??= Stack.Layers
         .SelectMany(layer => layer.Frames.Frames.Values.Select(f => f.ScaleOrOne)
-            .Concat(layer.Manifest.Files.Keys.Where(f => f.StartsWith("chr/", StringComparison.Ordinal)).Select(f => layer.LoadImage(f).Width / SheetSize))
+            .Concat(layer.Manifest.Files.Keys.Where(AssetPack.IsChrSheet).Select(f => layer.LoadImage(f).Width / SheetSize))
             .Concat(layer.Backgrounds.Levels.Values.Concat(layer.Backgrounds.Screens.Values.SelectMany(s => s)).Select(b => b.Scale)))
         .DefaultIfEmpty(1).Max();
 

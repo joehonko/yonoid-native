@@ -115,6 +115,9 @@ public sealed class AssetPack
 
     public static string ChrBankPath(int bank) => $"chr/bank{bank:D2}.png";
 
+    /// <summary>A CHR sheet by its path (<see cref="ChrBankPath"/>); other files in <c>chr/</c> (an art tool's own, a system's) are not.</summary>
+    public static bool IsChrSheet(string relativePath) => System.Text.RegularExpressions.Regex.IsMatch(relativePath, @"^chr/bank[0-9][0-9]\.png$");
+
     private static T? Read<T>(string directory, string name, bool required) where T : class
     {
         string path = Path.Combine(directory, name);

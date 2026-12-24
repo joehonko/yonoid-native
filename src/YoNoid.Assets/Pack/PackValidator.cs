@@ -165,7 +165,7 @@ public static class PackValidator
     /// <summary>CHR sheets: indexed, square, 128 px per scale step (the base pack: exactly 128).</summary>
     private static void ValidateChrSheets(AssetPack pack, Action<string> error)
     {
-        foreach (string path in pack.Manifest.Files.Keys.Where(f => System.Text.RegularExpressions.Regex.IsMatch(f, @"^chr/bank\d\d\.png$")))
+        foreach (string path in pack.Manifest.Files.Keys.Where(AssetPack.IsChrSheet))
         {
             if (!File.Exists(pack.PathOf(path))) continue;   // reported above
             try
