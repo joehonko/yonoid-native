@@ -14,7 +14,7 @@ public static class BasePackConverter
 
     public static Manifest Run(NesRom rom, NesPalette systemPalette, string outputDirectory)
     {
-        PrepareOutput(outputDirectory);
+        CheckOutput(outputDirectory);
         var pack = new PackBuilder(Generator, rom.FileCrc32.ToString("X8"));
         PaletteExporter.Export(rom, systemPalette, pack);
         ChrExporter.Export(rom, pack);
@@ -24,6 +24,9 @@ public static class BasePackConverter
         ContentFiles.Write(RomContent.Build(rom), pack);
         ContentFiles.WriteCheckpoints(Comfort.CheckpointTable.All, pack);   // N13: the checkpoints rule's restart points (new data)
         ClassicFiles.Write(RomClassic.Build(rom), pack);
+        // Only now, with everything converted: a ROM that does not convert must not cost the pack that is there.
+        if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+        Directory.CreateDirectory(outputDirectory);
         return pack.Write(outputDirectory);
     }
 
@@ -31,14 +34,9 @@ public static class BasePackConverter
     /// The output folder may only hold an earlier pack of ours (it has a manifest) or nothing; an earlier pack is cleared
     /// so no stale files are left behind. Anything else is refused rather than deleted.
     /// </summary>
-    private static void PrepareOutput(string directory)
+    private static void CheckOutput(string directory)
     {
-        if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
-        {
-            if (!File.Exists(Path.Combine(directory, AssetPack.ManifestFile)))
-                throw new InvalidOperationException($"{directory} is not empty and is not a pack (no manifest.json); refusing to write there.");
-            Directory.Delete(directory, recursive: true);
-        }
-        Directory.CreateDirectory(directory);
+        if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any() && !File.Exists(Path.Combine(directory, AssetPack.ManifestFile)))
+            throw new InvalidOperationException($"{directory} is not empty and is not a pack (no manifest.json); refusing to write there.");
     }
 }

@@ -99,6 +99,15 @@ public sealed class SyntheticPackTests : IDisposable
         Assert.Equal(0, engine.SoundOn(0));
     }
 
+    [Fact]
+    public void A_rom_that_does_not_convert_leaves_the_earlier_pack_alone()
+    {
+        byte[] file = [(byte)'N', (byte)'E', (byte)'S', 0x1A, 8, 16, 0x10, 8, .. new byte[8 + 0x40000]];   // the right shape, nothing in it
+        var before = Directory.GetFiles(Base, "*", SearchOption.AllDirectories).Order().ToArray();
+        Assert.ThrowsAny<Exception>(() => YoNoid.Converter.BasePackConverter.Run(YoNoid.RomTools.NesRom.Parse(file), new YoNoid.RomTools.NesPalette(), Base));
+        Assert.Equal(before, Directory.GetFiles(Base, "*", SearchOption.AllDirectories).Order());
+    }
+
     [Theory]
     [InlineData("manifest.json")]
     [InlineData("palettes.json")]
