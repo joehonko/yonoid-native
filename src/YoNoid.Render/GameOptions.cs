@@ -129,17 +129,19 @@ public sealed class GameOptions
 
     /// <summary>
     /// N16 step 3 (menu Main page MODERN): the proven extras on: the widescreen picture, no flicker, the clean stereo
-    /// sound. It touches no rule and no BETA feature (sprite colours, wide gameplay, checkpoints) and nothing else.
+    /// sound, and (since 2026-12-10, out of beta) the Natural sprite colours. It touches no rule and no BETA feature (wide
+    /// gameplay, checkpoints) and nothing else.
     /// </summary>
     public void SetModern()
     {
         Widescreen = true;
         NoFlicker = true;
         Sound = SoundStyle.Clean;
+        SpriteColours = SpriteColours.Natural;
     }
 
     /// <summary>True when every value <see cref="SetModern"/> sets is on.</summary>
-    public bool IsModern => Widescreen && NoFlicker && Sound == SoundStyle.Clean;
+    public bool IsModern => Widescreen && NoFlicker && Sound == SoundStyle.Clean && SpriteColours == SpriteColours.Natural;
 
     /// <summary>Pixels 8/7 as wide as tall, as a TV showed them (decision 0004). Key F12.</summary>
     public bool TvPixels { get; set; }

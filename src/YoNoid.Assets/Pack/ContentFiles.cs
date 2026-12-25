@@ -154,7 +154,7 @@ public static class ContentFiles
         var index = Read<ScriptIndex>(Scripts);
         var scripts = new ScriptDef?[0x100];
         foreach (var e in index.Scripts)
-            scripts[e.Id] = new ScriptDef { Id = e.Id, Bytes = Assemble(e.File, Text(e.File), t => ScriptText.Assemble(t)), ClassicAddress = e.ClassicAddress, Rules = e.Rules };
+            scripts[e.Id] = new ScriptDef { Id = e.Id, Bytes = Assemble(e.File, Text(e.File), t => stack.Owner(e.File) == stack.Base ? ScriptText.Assemble(t) : AssembleNew(t)), ClassicAddress = e.ClassicAddress, Rules = e.Rules };
         var paths = new PathDef?[0x80];
         foreach (var e in index.Paths)
             paths[e.Id] = new PathDef { Id = e.Id, Bytes = Assemble(e.File, Text(e.File), ScriptText.AssemblePath), ClassicAddress = e.ClassicAddress };
@@ -298,7 +298,7 @@ public static class ContentFiles
             {
                 if (!pack.Has(s.File)) throw new InvalidDataException($"{pack.Directory}: script {s.Name}: {s.File} is not in the pack");
                 int id = names[s.Name].Id;
-                scripts[id] = new ScriptDef { Id = id, Name = s.Name, Bytes = Assemble(s.File, File.ReadAllText(pack.PathOf(s.File)), t => ScriptText.Assemble(t, Resolve)), Rules = s.Rules };
+                scripts[id] = new ScriptDef { Id = id, Name = s.Name, Bytes = Assemble(s.File, File.ReadAllText(pack.PathOf(s.File)), t => AssembleNew(t, Resolve)), Rules = s.Rules };
             }
             foreach (var k in add.Kinds)
             {
@@ -315,6 +315,14 @@ public static class ContentFiles
             }
         }
         return [.. list];
+    }
+
+    /// <summary>A layer's script: one that runs on past its last command would stop the game when an object gets there.</summary>
+    private static byte[] AssembleNew(string text, Func<string, int?>? names = null)
+    {
+        var bytes = ScriptText.Assemble(text, names);
+        return ScriptText.RunsOff(bytes) < 0 ? bytes
+            : throw new FormatException("the script runs on past its end; it must close with restart, start-over, vanish, emit or goto.");
     }
 
     private static byte[] Assemble(string file, string text, Func<string, byte[]> assemble)

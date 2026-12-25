@@ -174,15 +174,34 @@ public static class TiledMap
         return map.ToJsonString(PackJson.Options) + "\n";
     }
 
+    /// <summary>
+    /// Reads from a map's JSON; a part that is missing or of another kind (as other Tiled settings write it) gives a
+    /// <see cref="FormatException"/>, which the validator and the loader report.
+    /// </summary>
+    internal static T Parsed<T>(Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception e) when (e is InvalidOperationException or NullReferenceException or ArgumentException or OverflowException)
+        {
+            throw new FormatException($"The map is not in the form the packs use (docs/content-workflow.md): {e.Message}", e);
+        }
+    }
+
     /// <summary>The block numbers of the first tile layer, row by row (Tiled's tile ids minus the tileset's first id), and the map size.</summary>
-    public static (int Columns, int Rows, int[] Blocks) Read(string json)
+    public static (int Columns, int Rows, int[] Blocks) Read(string json) => Parsed(() => ReadMap(json));
+
+    private static (int Columns, int Rows, int[] Blocks) ReadMap(string json)
     {
         var root = JsonNode.Parse(json) ?? throw new FormatException("Empty map file.");
         int columns = root["width"]!.GetValue<int>(), rows = root["height"]!.GetValue<int>();
         var layer = root["layers"]!.AsArray().FirstOrDefault(l => l!["type"]!.GetValue<string>() == "tilelayer")
             ?? throw new FormatException("The map has no tile layer.");
         int firstGid = root["tilesets"]!.AsArray()[0]!["firstgid"]!.GetValue<int>();
-        var data = layer["data"]!.AsArray().Select(n => n!.GetValue<int>() - firstGid).ToArray();
+        if (layer["encoding"] != null) throw new FormatException("The map's tile layer is encoded; set the map's Tile Layer Format to CSV in Tiled.");
+        var cells = layer["data"]!.AsArray().Select(n => n!.GetValue<long>()).ToArray();
+        // Tiled keeps flips and rotations in the top bits of a cell; the game's blocks have none.
+        if (cells.Any(c => c > 0x0FFFFFFF)) throw new FormatException("The map has flipped or rotated tiles; the game can only show blocks as they are.");
+        var data = cells.Select(c => (int)c - firstGid).ToArray();
         if (data.Length != columns * rows) throw new FormatException($"The map is {columns}x{rows} but its layer holds {data.Length} tiles.");
         if (data.Any(b => b < 0)) throw new FormatException("The map has empty cells; every cell must hold a block.");
         return (columns, rows, data);
@@ -231,7 +250,9 @@ public sealed record TiledObject(int X, int Y, int Kind, int? Entry)
 public static class TiledObjects
 {
     /// <summary>The objects of the map's "objects" layer (none when it has no such layer).</summary>
-    public static List<TiledObject> Read(string json)
+    public static List<TiledObject> Read(string json) => TiledMap.Parsed(() => ReadObjects(json));
+
+    private static List<TiledObject> ReadObjects(string json)
     {
         var root = JsonNode.Parse(json) ?? throw new FormatException("Empty map file.");
         var layer = root["layers"]!.AsArray().FirstOrDefault(l => l!["type"]!.GetValue<string>() == "objectgroup" && l["name"]?.GetValue<string>() == TiledMap.ObjectLayer);

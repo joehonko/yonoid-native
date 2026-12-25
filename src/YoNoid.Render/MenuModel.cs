@@ -90,7 +90,7 @@ public sealed class MenuModel
             [
                 new("RESUME", Confirm: Close),
                 // N16 step 3: the two presets (they replace N13's STYLE): everything as the release, or the proven extras.
-                new(ModernLabel, () => o.IsModern ? "ON" : "", Confirm: () => { host.ChangeOption(MenuSetting.Style, o.SetModern); Message = "MODERN: WIDESCREEN, NO FLICKER, CLEAN STEREO"; }),
+                new(ModernLabel, () => o.IsModern ? "ON" : "", Confirm: () => { host.ChangeOption(MenuSetting.Style, o.SetModern); Message = "MODERN: WIDESCREEN, NO FLICKER, CLEAN STEREO, NATURAL COLOURS"; }),
                 new(ClassicLabel, () => o.IsClassic ? "ON" : "", Confirm: ResetClassic),
                 new("PICTURE", Confirm: () => Enter(MenuPage.Picture)),
                 new("SOUND", Confirm: () => Enter(MenuPage.Sound)),
@@ -108,7 +108,7 @@ public sealed class MenuModel
                 Toggle("FILL WINDOW", MenuSetting.FillWindow, () => o.FillWindow, v => o.FillWindow = v),
                 new("PICTURE SCALE", () => o.PictureScale == 0 ? $"AUTO {host.ShownPictureScale}X" : $"{o.PictureScale}X", ChangeScale),
                 new("SPRITE COLOURS", () => o.SpriteColours.ToString().ToUpperInvariant(),
-                    d => host.ChangeOption(MenuSetting.SpriteColours, () => o.SpriteColours = (SpriteColours)(((int)o.SpriteColours + d + 3) % 3))) { Beta = true },   // N16 step 4
+                    d => host.ChangeOption(MenuSetting.SpriteColours, () => o.SpriteColours = (SpriteColours)(((int)o.SpriteColours + d + 3) % 3))),   // N16 step 4 marked it BETA; out of beta 2026-12-10 (user)
                 .. (Labs.Enabled ? new[] { Toggle("SMOOTH ART", MenuSetting.SmoothArt, () => o.SmoothArt, v => o.SmoothArt = v) } : []),   // N16: labs only
                 Toggle("NO FLICKER", MenuSetting.NoFlicker, () => o.NoFlicker, v => o.NoFlicker = v),
                 Back(),
@@ -183,7 +183,7 @@ public sealed class MenuModel
     public static readonly IReadOnlyDictionary<(MenuPage Page, string Label), string> Explanations = new Dictionary<(MenuPage, string), string>
     {
         [(MenuPage.Main, "RESUME")] = "BACK TO THE GAME",
-        [(MenuPage.Main, ModernLabel)] = "WIDESCREEN, NO FLICKER, CLEAN STEREO - NO BETA FEATURES",
+        [(MenuPage.Main, ModernLabel)] = "WIDESCREEN, NO FLICKER, STEREO, NATURAL COLOURS - NO BETA",
         [(MenuPage.Main, ClassicLabel)] = "ALL AS THE NES GAME - KEEPS CONTROLS, VOLUME AND WINDOW",
         [(MenuPage.Main, "PICTURE")] = Labs.Enabled ? "SCREEN SHAPE, SIZE, COLOURS AND SMOOTHER ART" : "SCREEN SHAPE, SIZE AND COLOURS",
         [(MenuPage.Main, "SOUND")] = "VOLUME AND HOW THE MUSIC SOUNDS",
@@ -197,7 +197,7 @@ public sealed class MenuModel
         [(MenuPage.Picture, "TV PIXELS 8:7")] = "WIDER PIXELS, AS AN OLD TV SHOWED THE GAME",
         [(MenuPage.Picture, "FILL WINDOW")] = "STRETCH THE PICTURE TO FILL THE WHOLE WINDOW",
         [(MenuPage.Picture, "PICTURE SCALE")] = "HOW BIG A GAME PIXEL IS - AUTO FITS THE WINDOW",
-        [(MenuPage.Picture, "SPRITE COLOURS")] = "BETA: NATURAL OR SHADED COLOURS FOR NOID AND THE ENEMIES",
+        [(MenuPage.Picture, "SPRITE COLOURS")] = "NATURAL OR SHADED COLOURS FOR NOID AND THE ENEMIES",
 #if YONOID_LABS
         [(MenuPage.Picture, "SMOOTH ART")] = "SOFTER, ROUNDED EDGES ON EVERY PICTURE",
 #endif

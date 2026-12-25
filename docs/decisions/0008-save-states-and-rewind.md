@@ -40,3 +40,10 @@ original: nothing in the logic may know about saving.
   the content) fails the save tests, as it fails the copy tests.
 - Loading a save takes the player out of the original's flow of time, which is the point; nothing in the logic marks
   a loaded game, and the high score and lives are whatever the state holds.
+
+## Follow-up 2026-12-24 (v1.2)
+- The state reader takes only the game's own types, plain collections of them and delegates to the game's own methods
+  (`StateSerializer.IsStateType`); a state naming anything else is not read, and the input log is replayed. New state of
+  another type must be added there (the save tests fail when a state has to be replayed).
+- Save version 5 ends with a SHA-256 of the file: it finds damage, it does not prove who made the file. Versions 1-4 still
+  load; older builds do not read version 5.

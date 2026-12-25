@@ -43,7 +43,7 @@ you change them, in `~/.config/YoNoid/options.txt` and `controls.txt`. The game 
 ## Screen
 - The game starts in a window on the desktop and fills the screen in Gaming Mode; F11 with a keyboard switches fullscreen.
 - The Deck LCD runs at 60 Hz: the game locks to it, one game step per refresh (the *display lock* option, on by default).
-- The options menu's Picture page has the widescreen picture, the STYLE preset (ORIGINAL or MODERN), sprite colours and
+- The options menu's Picture page has the widescreen picture, sprite colours and
   smooth art.
 
 ## Sound

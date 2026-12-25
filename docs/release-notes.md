@@ -3,6 +3,23 @@
 What each release adds. The release workflow (`.github/workflows/release.yml`) puts a tag's section under the release's
 download text, so each section starts with `## vX.Y` exactly.
 
+## v1.2
+
+**New in v1.2:**
+- **Security: save files.** A crafted save file could make the game run code from outside the game. A save can now only
+  hold the game's own data. In v1.0 and v1.1, do not load save files from other people.
+- **Damaged files** no longer crash the game or load as a broken game: a damaged save is refused, a damaged game pack opens
+  the first-run screen, which builds it again from your ROM, and a damaged art or level layer is left out with a message.
+- The game no longer stands still when the screen stops pacing it (display lock with a hidden window or a driver that
+  overrides vsync).
+- Loading a save or rewinding no longer shows a false CHECKPOINT notice.
+- **Sprite colours** Natural and Shaded are no longer beta, and **MODERN** now turns on the Natural colours too.
+- For layer makers: other files in `chr/`, maps with flipped tiles, scripts without an ending and songs without a note no
+  longer stop the game; the converter answers bad input with a message.
+
+**Upgrading from v1.1:** the game data, settings and progress are kept. Save states from v1.1 load by replaying their
+inputs, which can take a moment. Saves made with v1.2 do not load in older versions.
+
 ## v1.1
 
 **New in v1.1** (milestones N17-N23; details in `docs/roadmap.md`):

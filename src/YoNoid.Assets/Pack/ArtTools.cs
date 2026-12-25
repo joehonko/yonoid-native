@@ -112,7 +112,9 @@ public static class ArtTools
     {
         string manifestPath = Path.Combine(directory, AssetPack.ManifestFile);
         if (!File.Exists(manifestPath)) throw new FileNotFoundException($"{directory} has no manifest.json; it is not a pack.", manifestPath);
-        var manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath), PackJson.Options) ?? throw new FormatException("manifest.json is empty.");
+        Manifest manifest;
+        try { manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath), PackJson.Options) ?? throw new FormatException("manifest.json is empty."); }
+        catch (JsonException e) { throw new FormatException($"manifest.json is not valid: {e.Message}", e); }
         manifest.Files.Clear();
         foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
         {

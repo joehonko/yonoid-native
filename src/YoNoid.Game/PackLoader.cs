@@ -51,8 +51,12 @@ public static class PackLoader
         }
         string basePath = YoNoid.Converter.PackSetup.BaseOf(packs);
         PackStack stack;
-        try { stack = new PackStack(AssetPack.Load(basePath)); }
-        catch (Exception e) when (e is IOException or FormatException or NotSupportedException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        try
+        {
+            stack = new PackStack(AssetPack.Load(basePath));
+            _ = new PackGraphics(stack);   // (its colours are read at once)
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             messages.Add($"The game pack at {packs} cannot be loaded: {e.Message} Build it again from your ROM (--setup).");
             return null;

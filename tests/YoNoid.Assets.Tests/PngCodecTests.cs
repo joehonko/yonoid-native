@@ -100,6 +100,31 @@ public class PngCodecTests
         Assert.Equal(rgb.Select(c => unchecked((int)0xFF000000) | c), back.Argb);
     }
 
+    [Fact]
+    public void Damaged_files_are_refused_with_a_format_exception()
+    {
+        // A size that overflows, one that asks for gigabytes, a colour outside the palette, image data that is no zlib stream.
+        Assert.Throws<FormatException>(() => PngCodec.Decode(Build(65536, 65536, 8, 6, 0, new byte[9])));
+        Assert.Throws<FormatException>(() => PngCodec.Decode(Build(int.MaxValue, int.MaxValue, 8, 6, 0, new byte[9])));
+        Assert.Throws<FormatException>(() => PngCodec.Decode(Build(20000, 20000, 8, 6, 0, new byte[9])));
+        Assert.Throws<FormatException>(() => PngCodec.Decode(Build(1, 1, 8, 3, 0, [0, 5], ("PLTE", new byte[6]))));
+        Assert.Throws<FormatException>(() => PngCodec.Decode(Build(1, 1, 8, 3, 0, [0, 0], ("PLTE", []))));
+        Assert.Throws<FormatException>(() => PngCodec.Decode(Build(1, 1, 8, 6, 0, new byte[5], ("IDAT", [0xFF, 0xFF, 0xFF, 0xFF]))));
+        var longChunk = Build(1, 1, 8, 6, 0, new byte[5]);
+        (longChunk[8], longChunk[9], longChunk[10], longChunk[11]) = (0x7F, 0xFF, 0xFF, 0xFF);
+        Assert.Throws<FormatException>(() => PngCodec.Decode(longChunk));
+
+        // Any single changed byte: the picture, or a refusal the callers know.
+        var good = PngCodec.Encode(PngImage.CreateIndexed(8, 16, new byte[128], new int[16]));
+        for (int i = 0; i < good.Length; i++)
+        {
+            var bad = (byte[])good.Clone();
+            bad[i] ^= 0x41;
+            try { PngCodec.Decode(bad); }
+            catch (Exception e) when (e is FormatException or NotSupportedException) { }
+        }
+    }
+
     private static int Paeth(int a, int b, int c)
     {
         int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);

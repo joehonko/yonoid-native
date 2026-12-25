@@ -1,3 +1,4 @@
+using System.Text.Json;
 using YoNoid.Assets.Pack;
 using YoNoid.Converter;
 using YoNoid.Converter.Colours;
@@ -128,7 +129,7 @@ if (exportMidi)
         Console.WriteLine($"Written to {midiDir}");
         return 0;
     }
-    catch (Exception e) when (e is InvalidOperationException or IOException or FormatException)
+    catch (Exception e) when (e is InvalidOperationException or IOException or InvalidDataException or JsonException or FormatException)
     {
         Console.Error.WriteLine(e.Message);
         return 1;
@@ -254,9 +255,9 @@ try
 {
     manifest = BasePackConverter.Run(rom, palette, outDir);
 }
-catch (InvalidOperationException e)
+catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException || !rom.IsReferenceVersion)
 {
-    Console.Error.WriteLine(e.Message);
+    Console.Error.WriteLine(rom.IsReferenceVersion ? e.Message : $"This ROM cannot be converted ({e.Message}); only the reference version is supported.");
     return 1;
 }
 

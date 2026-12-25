@@ -22,7 +22,7 @@
 -- Milestone 6: START_LEVEL picks the level a new game starts on (nil = normal game). When the title hands over to the
 -- game (game mode $0070 = 1), the script writes the level into the "level to begin on" byte $0329 once, before the
 -- game reads it. Only a recording convenience: the replay tests start from the captured RAM.
-local START_LEVEL = 2
+local START_LEVEL = 9
 
 local folder = emu.getScriptDataFolder()
 if folder == nil or folder == "" then

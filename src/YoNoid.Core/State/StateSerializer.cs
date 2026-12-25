@@ -18,6 +18,8 @@ namespace YoNoid.Core.State;
 /// <para>Layout: type table, node table (each object, array and delegate once, so shared references and cycles stay as
 /// they were), delegates (method and targets), then the contents of the objects and arrays. Reading makes every object
 /// empty first, then the delegates, then fills the fields, so references can point anywhere.</para>
+/// <para>A file only gets objects of the game's own types and plain collections of them, and delegates to the game's own
+/// methods (<see cref="IsStateType"/>); anything else is refused.</para>
 /// </summary>
 public static class StateSerializer
 {
@@ -61,6 +63,29 @@ public static class StateSerializer
 
     private static bool IsComparer(Type type) => type.GetInterfaces().Any(i => i.IsGenericType
         && (i.GetGenericTypeDefinition() == typeof(IEqualityComparer<>) || i.GetGenericTypeDefinition() == typeof(IComparer<>)));
+
+    private static readonly HashSet<Type> StateCollections =
+    [
+        typeof(List<>), typeof(Dictionary<,>), typeof(HashSet<>), typeof(Queue<>), typeof(Stack<>), typeof(SortedDictionary<,>), typeof(LinkedList<>), typeof(KeyValuePair<,>),
+    ];
+
+    /// <summary>The types a state can hold: the game's, primitive ones, and collections, tuples, arrays, actions and functions of those.</summary>
+    private static bool IsStateType(Type type)
+    {
+        if (type.IsArray) return IsStateType(type.GetElementType()!);
+        if (type.IsPointer || type.IsByRef || type.ContainsGenericParameters) return false;
+        if (type.IsGenericType && !type.GetGenericArguments().All(IsStateType)) return false;
+        if (type.Assembly == typeof(GameRun).Assembly) return true;
+        if (type.IsPrimitive) return type != typeof(IntPtr) && type != typeof(UIntPtr);
+        if (type == typeof(string) || type == typeof(decimal) || type == typeof(Action)) return true;
+        if (!type.IsGenericType) return false;
+        // (Dictionary's entries and the like are nested in their collection)
+        var definition = type.GetGenericTypeDefinition();
+        return StateCollections.Contains(definition) || (definition.DeclaringType is { } outer && StateCollections.Contains(outer))
+            || definition == typeof(Nullable<>) || typeof(ITuple).IsAssignableFrom(type)
+            || (type.Assembly == typeof(Action).Assembly && type.Namespace == "System" && type.IsSubclassOf(typeof(MulticastDelegate))
+                && (type.Name.StartsWith("Action`", StringComparison.Ordinal) || type.Name.StartsWith("Func`", StringComparison.Ordinal)));
+    }
 
     private static readonly ConditionalWeakTable<object, SharedIndex> SharedIndexes = new();
 
@@ -291,7 +316,8 @@ public static class StateSerializer
             for (int i = 0; i < typeCount; i++)
             {
                 string name = input.ReadString();
-                _types[i] = Type.GetType(name) ?? throw new InvalidDataException($"Save state: unknown type {name}.");
+                _types[i] = Type.GetType(name) is { } type && (IsStateType(type) || IsComparer(type))
+                    ? type : throw new InvalidDataException($"Save state: {name} is no type of the game's state.");
             }
             var head = Part(input);
             var delegates = Part(input);
@@ -304,7 +330,7 @@ public static class StateSerializer
             for (int i = 0; i < count; i++)
             {
                 kinds[i] = (Node)head.ReadByte();
-                var type = ReadType(head);
+                var type = ReadStateType(head);
                 switch (kinds[i])
                 {
                     case Node.Object: _nodes[i] = RuntimeHelpers.GetUninitializedObject(type); break;
@@ -345,6 +371,10 @@ public static class StateSerializer
             return _types[id];
         }
 
+        /// <summary>A type to make an object of (a comparer is only ever looked up: <see cref="FindComparer"/>).</summary>
+        private Type ReadStateType(BinaryReader r) =>
+            ReadType(r) is var type && IsStateType(type) ? type : throw new InvalidDataException($"Save state: {type} is no type of the game's state.");
+
         private Delegate ReadDelegate(BinaryReader r, Type delegateType)
         {
             Delegate? result = null;
@@ -352,6 +382,7 @@ public static class StateSerializer
             for (int p = 0; p < parts; p++)
             {
                 var declaring = ReadType(r);
+                if (declaring.Assembly != typeof(GameRun).Assembly) throw new InvalidDataException($"Save state: {declaring} is no type of the game's.");
                 string key = r.ReadString();
                 bool isStatic = r.ReadBoolean();
                 var method = declaring.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
@@ -418,7 +449,7 @@ public static class StateSerializer
             {
                 case Ref.Null: return null;
                 case Ref.String: return r.ReadString();
-                case Ref.Boxed: return ReadValue(r, ReadType(r));
+                case Ref.Boxed: return ReadValue(r, ReadStateType(r));
                 case Ref.Node:
                     int id = r.Read7BitEncodedInt();
                     if ((uint)id >= _nodes.Length) throw new InvalidDataException("Save state: bad reference.");

@@ -130,8 +130,11 @@ if (play != null || dumpPlay != null)
         packProblem = loaded == null ? messages.LastOrDefault() : null;
         return loaded;
     }
+    if (noRewind && dumpPlay != null) NesHost.Options.Rewind = false;   // measuring without the rewind history (never saved: --dump-play saves no options)
+    if (wholeFrames) NesHost.Options.WholeFrameSprites = true;
     var packs = LoadPacks();
-    if (packs == null)
+    var firstScene = packs == null ? null : TryMakePlayScene(packs);
+    if (packs == null || firstScene == null)
     {
         if (dumpPlay != null) return 1;
         // N15 step 5: no usable pack, so the window opens on the first-run screen: it finds the player's ROM (or is given
@@ -152,7 +155,7 @@ if (play != null || dumpPlay != null)
         {
             ViewerOptions.PackDir ??= target;
             var built = LoadPacks();
-            return built == null ? null : MakePlayScene(built);
+            return built == null ? null : TryMakePlayScene(built);
         }));
         setupHost.Run();
         return 0;
@@ -164,8 +167,17 @@ if (play != null || dumpPlay != null)
         if (run >= 0) message = message[..run];
         return message.Length <= 200 ? message : message[..200] + "...";
     }
-    if (wholeFrames) NesHost.Options.WholeFrameSprites = true;
-    if (noRewind && dumpPlay != null) NesHost.Options.Rewind = false;   // measuring without the rewind history (never saved: --dump-play saves no options)
+    // The base pack's own files are not checked on every start: one that got damaged shows here, and the first-run screen builds the pack again.
+    PlayScene? TryMakePlayScene(PackGraphics loaded)
+    {
+        try { return MakePlayScene(loaded); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            packProblem = $"The game pack is damaged ({e.Message}). Build it again from your ROM.";
+            RunLog.Write(packProblem);
+            return null;
+        }
+    }
     PlayScene MakePlayScene(PackGraphics loaded)
     {
         var scene = new PlayScene(loaded, startLevel, contest, nativePicture: !classicPicture) { CheckView = viewCheck, CheckNative = nativeCheck, ShowHitBoxes = hitBoxes, LoadPacks = classicPicture ? null : LoadPacks };
@@ -173,7 +185,7 @@ if (play != null || dumpPlay != null)
         return scene;
     }
     PackGraphics? pack = classicPicture ? null : packs;
-    var playScene = MakePlayScene(packs);
+    var playScene = firstScene;
     // From the first step, so the view lists the cells beside the screen; wide gameplay always shows the whole side areas.
     if (dumpPlay != null) playScene.RequestMargin(wideGameplay ? NativeRenderer.MaxMargin : Math.Clamp(wideMargin, 0, NativeRenderer.MaxMargin));
     if (dumpPlay != null) playScene.RequestTop(spaceAbove ? NativeRenderer.SpaceAbove : 0);

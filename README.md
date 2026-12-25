@@ -19,7 +19,7 @@ Capcom's (see Legal).
 | Faithfulness | Every captured play session replays frame for frame against the original (RAM state through a typed adapter, video memory, sprite list, sound) |
 | Native renderer | Draws from the game's frame view and the asset packs; pixel-exact with the original at 256x240, free beyond that |
 | Asset packs | Converter writes a base pack from your ROM; layers on top replace or add art, frames, levels and enemies |
-| Tests | About 740 (RomTools, Assets, Core); `dotnet test -c Release`. Without the ROM and the recorded sessions most of them skip, none fail |
+| Tests | About 770 (RomTools, Assets, Core); `dotnet test -c Release`. Without the ROM and the recorded sessions most of them skip, none fail |
 | Comfort options | An easier timer, level select, Modern and Classic presets; checkpoints in beta (N13, N16) |
 
 Milestones N0-N23 are done (N12 and N14 were dropped); what each release adds is in `docs/release-notes.md`; the full history and every decision is in `docs/roadmap.md` and `docs/decisions/`.
@@ -32,11 +32,12 @@ an item no level places, and a demo ending through the fade transition that no d
 
 All options are off (or set to the original's behaviour) by default. Those that change the gameplay are marked, are
 fixed per run and are recorded in save files. The options menu (Esc, or Y on a pad) has two shortcuts at the top:
-**MODERN** turns on the proven extras (widescreen picture, no flicker, clean stereo sound) and nothing marked beta;
+**MODERN** turns on the proven extras (widescreen picture, no flicker, clean stereo sound, Natural sprite colours) and nothing marked beta;
 **RESET TO CLASSIC** puts the picture, sound and gameplay back to the original's (your controls, overall volume and window stay).
 
 - **Picture:** any scale (1-8x), fill-window scaling, TV-shaped pixels (8:7), widescreen picture up to 64 px of level
-  on each side (it also fills the starts and ends of levels and shows enemies still to come where they will appear), *Space above* (32 px more picture over the level, to see Noid when he is up there), sprite flicker removal, whole-frame sprites, hit-box overlay (F9)
+  on each side (it also fills the starts and ends of levels and shows enemies still to come where they will appear), *Space above* (32 px more picture over the level, to see Noid when he is up there), *Sprite colours* Natural or
+  Shaded (hand-made colour tables for every character of all 14 levels), sprite flicker removal, whole-frame sprites, hit-box overlay (F9)
 - **Sound:** separate music and effects volumes; the original console sound, or *Clean*: the same voices band-limited, with fuller bass, in stereo; the songs as MIDI files (`--export-midi`, from the source code)
 - **Gameplay (changes the original):** *Timer* slow or off; *Lives* 3, 5, 9 or infinite; level select for the levels you have reached
 - **Play:** save states (3 slots, kept on disk), rewind (hold Backspace, last 10 seconds), Xbox-style gamepad,
@@ -46,8 +47,6 @@ fixed per run and are recorded in save files. The options menu (Esc, or Y on a p
 
 ### Beta features
 Playable, but still being checked and tuned; they are marked BETA in the menu and may change.
-- **Sprite colours** *Natural* and *Shaded*: hand-made colour tables for every character of all 14 levels. A few
-  enemies may still clash with a background.
 - **Wide gameplay** (changes the original): enemies appear and act in the widescreen side areas. It still needs a full
   play-through of every level.
 - **Checkpoints** (changes the original): a lost life restarts at the last restart point passed, instead of the

@@ -318,7 +318,7 @@ public class MenuTests
 
     /// <summary>
     /// N16 step 3: the Main page's presets (they replace N13's STYLE). MODERN turns on the widescreen picture, no flicker
-    /// and the clean stereo sound, nothing else (no beta feature, no rule). RESET TO CLASSIC needs a second press and puts
+    /// and the clean stereo sound, plus (since 2026-12-10) the Natural sprite colours, nothing else (no beta feature, no rule). RESET TO CLASSIC needs a second press and puts
     /// the picture, sound and rules back to the original's; personal settings stay; rules going off start a new game.
     /// </summary>
     [Fact]
@@ -333,13 +333,12 @@ public class MenuTests
 
         Choose(menu, MenuModel.ModernLabel);
         menu.Press(MenuKey.Confirm);
-        Assert.Equal((true, true, SoundStyle.Clean), (o.Widescreen, o.NoFlicker, o.Sound));
-        Assert.Equal((SpriteColours.Original, false, false, false), (o.SpriteColours, o.SmoothArt, o.WideGameplay, o.Checkpoints));   // no beta, no rule
+        Assert.Equal((true, true, SoundStyle.Clean, SpriteColours.Natural), (o.Widescreen, o.NoFlicker, o.Sound, o.SpriteColours));
+        Assert.Equal((false, false, false), (o.SmoothArt, o.WideGameplay, o.Checkpoints));   // no beta, no rule
         Assert.Equal([MenuSetting.Style], host.Changed);
         Assert.Equal(("ON", ""), (menu.Rows[1].Value, menu.Rows[2].Value));
 
         // Classic without rules on: two presses, no new game; personal settings stay.
-        o.SpriteColours = SpriteColours.Natural;
         Choose(menu, MenuModel.ClassicLabel);
         menu.Press(MenuKey.Confirm);
         Assert.True(o.Widescreen);   // the first press only asks
@@ -389,7 +388,7 @@ public class MenuTests
             }
             menu.Press(MenuKey.Back);
         }
-        Assert.Equal(["SPRITE COLOURS", "WIDE GAMEPLAY", "CHECKPOINTS"], beta);
+        Assert.Equal(["WIDE GAMEPLAY", "CHECKPOINTS"], beta);   // sprite colours out of beta 2026-12-10
     }
 
     /// <summary>N13 step 2: the technical entries live on the ADVANCED page.</summary>
