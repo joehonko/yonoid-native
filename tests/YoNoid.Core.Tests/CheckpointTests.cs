@@ -138,6 +138,40 @@ public class CheckpointTests(ITestOutputHelper output)
         Assert.Equal(lives - 2, run.Logic.Objects!.World.Lives);
     }
 
+    /// <summary>
+    /// v1.2.1: a life lost after the point was passed but before a safe moment came: the level starts again from its
+    /// beginning, and the point counts again only when it is passed again (its snapshot was taken at the level's start).
+    /// </summary>
+    [SkippableFact]
+    public void A_life_lost_before_the_snapshot_leaves_the_point_to_be_passed_again()
+    {
+        var rom = Rom();
+        var content = WithPoints(TestContent.For(rom), new CheckpointDef(1, 0, 256, 0));
+        var run = new GameRun(content, TestContent.ClassicFor(rom), 1, rules: WithCheckpoints);
+        for (int f = 0; f < 4000 && run.Flow.Flow.RestartPoint < 0; f++)
+        {
+            if (run.Logic.Level.IsPlaying) run.Logic.Player.BlinkTimer = 60;   // blinking: no moment is safe
+            run.Step(StateCopyTests.Walk(run, f));
+        }
+        Assert.Equal(0, run.Flow.Flow.RestartPoint);
+        Assert.Null(run.Checkpoint);
+
+        LoseLife(run);
+        Assert.Equal(0, run.CheckpointReturns);
+        for (int f = 0; f < 120; f++) run.Step(Buttons.None);   // standing at the level's start, safe
+        Assert.Equal(0, run.Logic.Level.CameraX);
+        Assert.Null(run.Checkpoint);
+        Assert.Equal(-1, run.Flow.Flow.RestartPoint);
+
+        for (int f = 0; f < 4000 && run.Checkpoint == null && run.Frozen == null; f++)
+            run.Step(run.Logic.Level.IsPlaying && run.Logic.Level.CameraX >= 300 ? Buttons.None : StateCopyTests.Walk(run, f));
+        Assert.NotNull(run.Checkpoint);
+        Assert.True(run.Checkpoint!.Run.Logic.Level.CameraX >= 256);
+        LoseLife(run);
+        Assert.Equal(1, run.CheckpointReturns);
+        Assert.True(run.Logic.Level.CameraX >= 256);
+    }
+
     [SkippableFact]
     public void The_last_life_lost_is_a_game_over_and_drops_the_snapshot()
     {

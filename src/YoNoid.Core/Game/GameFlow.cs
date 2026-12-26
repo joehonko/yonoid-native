@@ -72,7 +72,7 @@ public sealed partial class GameFlow
         {
             case GameMode.Title: Title(); break;
             case GameMode.NewGame:
-                if (TestLevel is int test)
+                if (TestLevel is int test && (Level.CameraMode & CameraModes.Demo) == 0)   // the title's demo plays its own level: the choice waits for the player's game
                 {
                     TestLevel = null;
                     Flow.StartLevel = (byte)test;

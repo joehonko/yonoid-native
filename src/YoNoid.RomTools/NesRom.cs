@@ -103,21 +103,24 @@ public sealed class NesRom
     public bool IsReference => Sha1 == ReferenceSha1;
 
     /// <summary>
-    /// Reads a player's file: a headered .nes file as it is, or the reference ROM without its header (recognised by its
-    /// SHA-1), which gets the header its board has (NES 2.0, MMC1, 8 x 16 KB PRG, 16 x 8 KB CHR, standard controllers).
-    /// Anything else without a header is not a .nes file.
+    /// Reads a player's file. The reference ROM is recognised by the SHA-1 of its data, without a header or behind any
+    /// (the same dump goes around with an older iNES 1.0 header, or with a tool's name in the unused bytes), and gets the
+    /// header its board has (NES 2.0, MMC1, 8 x 16 KB PRG, 16 x 8 KB CHR, standard controllers). Another headered .nes
+    /// file is read as it is; anything else without a header is not a .nes file.
     /// </summary>
     public static NesRom FromPlayerFile(byte[] file)
     {
-        if (file.Length >= 4 && file[0] == 'N' && file[1] == 'E' && file[2] == 'S' && file[3] == 0x1A) return new(file);
-        if (file.Length == ReferenceHeaderlessSize
-            && Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(file)) == ReferenceHeaderlessSha1)
+        bool headered = file.Length >= 4 && file[0] == 'N' && file[1] == 'E' && file[2] == 'S' && file[3] == 0x1A;
+        var data = file.AsSpan(headered ? Math.Min(HeaderSize, file.Length) : 0);
+        if (data.Length == ReferenceHeaderlessSize
+            && Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(data)) == ReferenceHeaderlessSha1)
         {
-            var whole = new byte[HeaderSize + file.Length];
+            var whole = new byte[HeaderSize + data.Length];
             ReferenceHeader().CopyTo(whole, 0);
-            file.CopyTo(whole, HeaderSize);
+            data.CopyTo(whole.AsSpan(HeaderSize));
             return new(whole);
         }
+        if (headered) return new(file);
         throw new RomFormatException("Not an iNES file (missing NES<EOF> signature), and not the supported ROM without its header either.");
     }
 

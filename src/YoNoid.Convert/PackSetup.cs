@@ -11,8 +11,9 @@ public sealed class PackSetupException(string message) : Exception(message);
 /// from the player's own ROM. A pack folder holds <c>base/</c> (the base pack), <c>colours/</c> and <c>smooth/</c> (the
 /// generated layers). Lookup order: the folder given on the command line, the player's folder
 /// (<c>%AppData%\YoNoid\pack</c>, <c>~/.config/YoNoid/pack</c> on Linux), then the repository's <c>packs/generated</c>
-/// (development). A build goes into a temporary sibling folder and is renamed into place only after every part
-/// validates, so a failed build leaves nothing behind.
+/// (development). A build goes into a temporary folder and is moved into place only after every part validates, so a
+/// failed build leaves nothing behind. It replaces the pack's own folders and nothing else: a pack folder can be one the
+/// player keeps other files in (<c>--pack-dir</c>).
 /// </summary>
 public static class PackSetup
 {
@@ -69,21 +70,89 @@ public static class PackSetup
     }
 
     private static string Accepted =>
-        $"The game needs the file with SHA-1 {NesRom.ReferenceSha1} (with header) or {NesRom.ReferenceHeaderlessSha1} (without header).";
+        $"The game needs the ROM whose data after the 16-byte header has SHA-1 {NesRom.ReferenceHeaderlessSha1} (the whole file with its usual header: {NesRom.ReferenceSha1}).";
+
+    /// <summary>
+    /// The folders a pack is made of. The base comes last when a new pack is moved in, and leaves first when the old one is
+    /// moved out: a folder without it is no pack, so a swap that is cut short is seen and built again.
+    /// </summary>
+    private static readonly string[] Parts = ["colours", "smooth", "base"];
+
+    private static string FullFolder(string packDir) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(packDir));
+
+    /// <summary>
+    /// Refuses a pack folder where a build would replace something that is not a pack: a whole drive, or a folder with a
+    /// <c>base</c>, <c>colours</c> or <c>smooth</c> folder of the player's own. Other files there do not matter: they stay.
+    /// </summary>
+    public static void CheckTarget(string packDir)
+    {
+        packDir = FullFolder(packDir);
+        if (Path.GetDirectoryName(packDir) == null)
+            throw new PackSetupException($"{packDir} is a whole drive. Give the game pack a folder of its own.");
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (IsPack(packDir) || string.Equals(packDir, FullFolder(DefaultUserPackDir), comparison)) return;
+        foreach (string dir in Parts.Select(part => Path.Combine(packDir, part)))
+            if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any()
+                && !Directory.EnumerateDirectories(dir).Prepend(dir).Any(d => File.Exists(Path.Combine(d, AssetPack.ManifestFile))))
+                throw new PackSetupException($"{dir} is not a game pack, and building one here would replace it. Nothing was changed. Choose another folder, or move that one away.");
+    }
+
+    /// <summary>
+    /// Moves a complete new pack from <paramref name="built"/> (on the same drive) into <paramref name="packDir"/>. Only the
+    /// pack's own folders there are replaced, all of them, so that no old layer stays over a new base; every other file
+    /// stays. The old ones are set aside, not deleted, until the new ones are in place (a failed move puts them back).
+    /// </summary>
+    public static void PutInPlace(string built, string packDir, Action<string>? log = null)
+    {
+        packDir = FullFolder(packDir);
+        CheckTarget(packDir);
+        if (!Directory.Exists(packDir))
+        {
+            Directory.Move(built, packDir);
+            return;
+        }
+        string old = Path.Combine(packDir, ".pack-old-" + Guid.NewGuid().ToString("N"));
+        var done = new Stack<(string From, string To)>();
+        void Move(string fromDir, string toDir, string part)
+        {
+            string from = Path.Combine(fromDir, part), to = Path.Combine(toDir, part);
+            if (!Directory.Exists(from)) return;
+            Directory.CreateDirectory(toDir);
+            Directory.Move(from, to);
+            done.Push((from, to));
+        }
+        try
+        {
+            foreach (string part in Parts.Reverse()) Move(packDir, old, part);
+            foreach (string part in Parts) Move(built, packDir, part);
+        }
+        catch
+        {
+            while (done.TryPop(out var move)) Directory.Move(move.To, move.From);
+            if (Directory.Exists(old)) Directory.Delete(old);   // empty again
+            throw;
+        }
+        try { if (Directory.Exists(old)) Directory.Delete(old, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            log?.Invoke($"The new pack is in place, but the old one could not be deleted ({e.Message}). You can delete {old}.");
+        }
+    }
 
     /// <summary>
     /// Builds the base pack and the generated layers from the ROM into <paramref name="packDir"/>: converts and validates
-    /// everything in a temporary sibling folder, then renames it into place (an existing pack there is replaced only after
-    /// the new one is complete, and put back if the move fails).
+    /// everything in a temporary folder, then moves it into place (<see cref="PutInPlace"/>).
     /// </summary>
     public static void Build(NesRom rom, string packDir, Action<string>? log = null)
     {
         CheckReference(rom);
         log ??= _ => { };
-        packDir = Path.GetFullPath(packDir);
-        var parent = Path.GetDirectoryName(packDir)!;
-        Directory.CreateDirectory(parent);
-        var temp = Path.Combine(parent, ".pack-build-" + Guid.NewGuid().ToString("N"));
+        packDir = FullFolder(packDir);
+        CheckTarget(packDir);
+        // On the pack folder's own drive, also when that folder is a link to another one.
+        string work = Directory.Exists(packDir) ? packDir : Path.GetDirectoryName(packDir)!;
+        Directory.CreateDirectory(work);
+        var temp = Path.Combine(work, ".pack-build-" + Guid.NewGuid().ToString("N"));
         var errors = new List<string>();
         try
         {
@@ -98,16 +167,7 @@ public static class PackSetup
             if (GeneratedLayers.HasSmooth) log("Smoothing the art...");   // N16: labs builds only
             if (GeneratedLayers.HasSmooth && GeneratedLayers.WriteSmooth(BaseOf(temp), colours, Path.Combine(temp, "smooth"), _ => { }, errors.Add) > 0)
                 throw new PackSetupException("The smooth art layers failed their check: " + string.Join("; ", errors.Take(3)));
-            // The old pack is set aside, not deleted, until the new one is in place (a failed move puts it back).
-            string? old = Directory.Exists(packDir) ? Path.Combine(parent, ".pack-old-" + Guid.NewGuid().ToString("N")) : null;
-            if (old != null) Directory.Move(packDir, old);
-            try { Directory.Move(temp, packDir); }
-            catch
-            {
-                if (old != null) Directory.Move(old, packDir);
-                throw;
-            }
-            if (old != null) Directory.Delete(old, recursive: true);
+            PutInPlace(temp, packDir, log);
             log($"Pack ready: {packDir}");
         }
         finally

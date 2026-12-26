@@ -3,6 +3,21 @@
 What each release adds. The release workflow (`.github/workflows/release.yml`) puts a tag's section under the release's
 download text, so each section starts with `## vX.Y` exactly.
 
+## v1.2.1
+
+**Fixed in v1.2.1:**
+- **Files deleted by `--pack-dir`.** Building the game data into a folder that already held other files deleted all of them.
+  A build now replaces only the game's own data there and leaves everything else alone. (The same happened to files put
+  into the game's own `pack` folder when the data was built again.)
+- The right ROM is now accepted whatever its 16-byte header looks like. Files with an older header were refused as
+  another version.
+- **Checkpoints** (beta): losing a life just after a level's first checkpoint moved that checkpoint to the start of the level.
+- **Start at level:** the chosen level is no longer lost when the title screen is left alone until its demo plays.
+
+**Upgrading from v1.2:** the game data, settings and progress are kept. Save states from v1.2 load by replaying their
+inputs, which can take a moment. If the checkpoint or start-at-level bug had happened in that game, its save can continue
+from another place.
+
 ## v1.2
 
 **New in v1.2:**

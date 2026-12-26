@@ -69,12 +69,12 @@ screen), then starts; later runs need no ROM. If no ROM is found, the window lis
 
 ### Requirements
 - Windows or Linux, [.NET 10 SDK](https://dotnet.microsoft.com/)
-- Your own ROM of *Yo! Noid (USA)*. The game accepts only the version it was verified against, with or without the
-  16-byte header, recognised by its SHA-1; other regions, revisions and patched ROMs are refused:
+- Your own ROM of *Yo! Noid (USA)*. The game accepts only the version it was verified against, recognised by the SHA-1
+  of its data, with any 16-byte header or none; other regions, revisions and patched ROMs are refused:
 
   | Hash of | CRC32 | SHA-1 |
   |---|---|---|
-  | The `.nes` file with its 16-byte header (262,160 bytes, NES 2.0, MMC1) | `AC488A7A` | `58b861ed6f3a6b242ea156d28d0088a0c4ba0fd9` |
+  | The `.nes` file with its usual 16-byte header (262,160 bytes, NES 2.0, MMC1) | `AC488A7A` | `58b861ed6f3a6b242ea156d28d0088a0c4ba0fd9` |
   | The ROM without the header (as listed by No-Intro-style databases) | `50D141FC` | `c62ee99255721ab3112db7abf1b7353dbea706ca` |
 
 ### Build and play
@@ -83,7 +83,8 @@ screen), then starts; later runs need no ROM. If no ROM is found, the window lis
    ```bash
    dotnet run -c Release --project src/YoNoid.Convert -- --setup --rom "path/to/Yo! Noid (USA).nes"
    ```
-   It goes to `%AppData%\YoNoid\pack` (`~/.config/YoNoid/pack` on Linux); `--pack-dir <folder>` puts it elsewhere.
+   It goes to `%AppData%\YoNoid\pack` (`~/.config/YoNoid/pack` on Linux); `--pack-dir <folder>` puts it elsewhere
+   (other files in that folder are left alone).
 2. Play:
    ```bash
    dotnet run -c Release --project src/YoNoid.Game -- --play

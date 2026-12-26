@@ -70,6 +70,9 @@ public sealed partial class GameRun
                 ReturnTo(c);
                 return true;
             }
+            // The life was lost after the point was passed but before a safe moment came: the level starts again from its
+            // beginning, so the point is still to be passed (kept, its snapshot would be taken at the level's start).
+            flow.RestartPoint = -1;
             return false;
         }
         if (flow.RestartPoint > (Checkpoint?.Point ?? -1) && level.Mode == GameMode.Level && level.SubMode == 7 && flow.Paused == 0
